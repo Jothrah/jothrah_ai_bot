@@ -173,7 +173,8 @@
         waitSound: "بننبهك بصوت أول ما يوصل الرد.",
         notifBtn: "فعّل الإشعارات عشان يوصلك الرد",
         notifOn: "الإشعارات مفعّلة، بيوصلك تنبيه حتى لو كنت في صفحة ثانية.",
-        waitLong: "المهندس مشغول مع عميل آخر حالياً، رسالتك محفوظة وبيرد عليك هنا قريباً. تقدر تكتب تفاصيل مشكلتك الآن.",
+        waitLong: "المهندس غير متاح حالياً، رسالتك محفوظة وبيرد عليك هنا أول ما يتوفر. وتقدر ترجع للمساعد الذكي الحين من الزر تحت.",
+        backToAi: "رجوع للمساعد الذكي",
         elapsed: "مدة الانتظار",
         leaveWarn: "مهندس جذرة على وشك الرد عليك، متأكد تبغى تغادر؟",
         closedTitle: "تم إنهاء المحادثة",
@@ -267,7 +268,8 @@
         waitSound: "We'll play a sound when the reply arrives.",
         notifBtn: "Enable notifications for the reply",
         notifOn: "Notifications are on — you'll be alerted even in another tab.",
-        waitLong: "Our specialist is helping another customer; your message is saved and they'll reply here shortly. Feel free to add details now.",
+        waitLong: "Our specialist isn't available right now. Your message is saved and they'll reply here as soon as they can — or go back to the AI assistant with the button below.",
+        backToAi: "Back to the AI assistant",
         elapsed: "Waiting time",
         leaveWarn: "A specialist is about to reply. Leave anyway?",
         closedTitle: "Conversation ended",
@@ -840,7 +842,7 @@
   function waitCard() {
     var req = ts(S.conv && S.conv.human_requested_at) || Date.now();
     var el2 = Date.now() - req;
-    var long = el2 > 4 * 60 * 1000;
+    var long = el2 > 5 * 60 * 1000;
     return '<div class="wait"><b>' + esc(T.waitTitle) + '</b><div class="dots"><i></i><i></i><i></i></div><p>' + esc(long ? T.waitLong : T.waitText) +
       '</p><div class="clock">⏱ ' + esc(T.elapsed) + ' <span class="elapsed">' + mmss(el2) + "</span></div><br>" +
       (pushCapable()
@@ -850,6 +852,7 @@
         : canNotify() && Notification.permission === "granted"
           ? "<small>🔔 " + esc(T.notifOn) + "</small>"
           : "<small>🔔 " + esc(T.waitSound) + "</small>") +
+      '<button type="button" class="hb back-ai" style="margin:12px auto 0">🤖 ' + esc(T.backToAi) + "</button>" +
       "</div>";
   }
 
@@ -1356,6 +1359,20 @@
       return;
     }
     if (t.closest(".f-back")) { S.view = "chat"; return render(); }
+    var backAi = t.closest(".back-ai");
+    if (backAi) {
+      if (!S.conv || !S.conv.id || !waitingForHuman()) return;
+      backAi.disabled = true;
+      api("/api/chat/back-to-ai", { method: "POST", body: { conversation_id: S.conv.id, visitor_id: identity().key, language: isAr ? "ar" : "en" } })
+        .then(function (res) {
+          if (res && res.status) S.conv.status = res.status;
+          lastHtml = "";
+          return sync(false);
+        })
+        .catch(function () { backAi.disabled = false; })
+        .finally(function () { lastHtml = ""; render(); toBottom(); schedulePoll(); });
+      return;
+    }
     var retry = t.closest(".retry");
     if (retry) {
       var lid = retry.getAttribute("data-lid");
@@ -1446,7 +1463,7 @@
     var e = root.querySelector(".elapsed");
     var req = ts(S.conv && S.conv.human_requested_at);
     if (e && req) e.textContent = mmss(Date.now() - req);
-    if (req && Date.now() - req > 4 * 60 * 1000 && e && !root.querySelector(".wait").textContent.includes(T.waitLong.slice(0, 12))) {
+    if (req && Date.now() - req > 5 * 60 * 1000 && e && !root.querySelector(".wait").textContent.includes(T.waitLong.slice(0, 12))) {
       lastHtml = "";
       render();
     }
