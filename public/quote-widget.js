@@ -18,7 +18,8 @@
     okT:'Request received',okB:'Your quote number is {r}. We will review it and send you a payment link on WhatsApp.',
     close:'Close',sar:'SAR',
     err:{phone:'Enter a valid Saudi mobile starting with 05.',rate:'We already received your request. We will contact you soon.',empty:'These products are not available right now.',server:'Something went wrong, please try again or message us on WhatsApp.',invalid:'Please fill in your name, mobile and city.',min_qty:'Minimum is 10 units for each product.'},
-    skipped:'Some products are unavailable and were removed.'
+    skipped:'Some products are unavailable and were removed.',
+    bT:'Buying in bulk? Get a quote',bS:'From 10 units per product: 5% off · 25 units 6% · 50 units 7%',bB:'Request a quote'
   }:{
     btn:'عرض سعر',title:'اطلب عرض سعر',
     intro:'للطلبات بالجملة: اختر منتجاتك من المتجر، وأقل كمية 10 عبوات من كل منتج.',
@@ -33,7 +34,8 @@
     okT:'وصلنا طلبك',okB:'رقم عرض السعر {r}. بنراجعه ونرسل لك رابط الدفع على الواتساب.',
     close:'إغلاق',sar:'ر.س',
     err:{phone:'اكتب رقم جوال سعودي صحيح يبدأ بـ 05.',rate:'وصلنا طلبك، وبنتواصل معك قريب.',empty:'المنتجات اللي اخترتها غير متوفرة حالياً.',server:'صار خطأ، جرّب مرة ثانية أو راسلنا على الواتساب.',invalid:'اكتب الاسم ورقم الجوال والمدينة.',min_qty:'أقل كمية 10 عبوات من كل منتج.'},
-    skipped:'بعض المنتجات غير متوفرة وانشالت من العرض.'
+    skipped:'بعض المنتجات غير متوفرة وانشالت من العرض.',
+    bT:'تشتري بالكمية؟ اطلب عرض سعر',bS:'من 10 عبوات من المنتج خصم 5% · من 25 خصم 6% · من 50 خصم 7%',bB:'اطلب عرض سعر'
   };
   var CSS='.jq-btn{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 12px;margin-inline:4px;border-radius:999px;border:1.5px solid #0f3d2b;background:#fff;color:#0f3d2b;font:inherit;font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap;flex:none}'
   +'.jq-btn:hover{background:#0f3d2b;color:#fff}.jq-btn:focus-visible{outline:3px solid #d9a93a;outline-offset:2px}.jq-btn svg{width:18px;height:18px;flex:none}'
@@ -62,7 +64,7 @@
   +'.jq-ft{padding:12px 18px;border-top:1px solid #e2e9e4;display:flex;gap:10px;background:#fff}'
   +'.jq-go{flex:1;border:0;border-radius:12px;background:#0f3d2b;color:#fff;font:inherit;font-weight:700;font-size:16px;padding:13px;cursor:pointer}.jq-go[disabled]{opacity:.55;cursor:default}'
   +'.jq-sec{border:1.5px solid #0f3d2b;background:#fff;color:#0f3d2b;border-radius:12px;font:inherit;font-weight:700;font-size:15px;padding:12px 14px;cursor:pointer}'
-  +'.jq-ok{text-align:center;padding:26px 10px}.jq-ok b{font-size:20px;color:#0f3d2b;display:block;margin-bottom:8px}.jq-ok p{font-size:15px;line-height:1.8;margin:0}';
+  +'.jq-ok{text-align:center;padding:26px 10px}.jq-ok b{font-size:20px;color:#0f3d2b;display:block;margin-bottom:8px}.jq-ok p{font-size:15px;line-height:1.8;margin:0}'+'html.jq-open #jth-chat-v2,html.jq-open [class*="smartwats"]{visibility:hidden!important;pointer-events:none!important}'+'.jq-ban{display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box;background:#0f3d2b;color:#fff;border:0;border-radius:16px;padding:14px 16px;font:inherit;text-align:start;cursor:pointer;position:relative;overflow:hidden}'+'.jq-ban:focus-visible{outline:3px solid #d9a93a;outline-offset:3px}'+'.jq-ban .ic{width:46px;height:46px;border-radius:12px;background:#d9a93a;color:#0f3d2b;display:flex;align-items:center;justify-content:center;flex:none}.jq-ban .ic svg{width:24px;height:24px}'+'.jq-ban .tx{flex:1;min-width:0}.jq-ban b{display:block;font-size:17px;line-height:1.5}.jq-ban small{display:block;font-size:13.5px;color:#d7e6dc;line-height:1.6;margin-top:2px}'+'.jq-ban .go{flex:none;background:#d9a93a;color:#0f3d2b;font-weight:800;font-size:14px;border-radius:10px;padding:10px 14px;white-space:nowrap}'+'.jq-ban:hover .go{background:#f0c65a}'+'.jq-ban-home{margin-top:18px}.jq-ban-prod{margin:4px 0 18px}'+'@media(max-width:640px){.jq-ban{flex-wrap:wrap;padding:14px}.jq-ban .tx{flex:1 1 calc(100% - 64px)}.jq-ban .go{flex:1 1 100%;text-align:center;padding:11px}.jq-ban b{font-size:16px}}';
   var ICON='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h4"/></svg>';
   var all=null,lines=[],quote=null,step='pick',err='',busy=false,ov=null;
   function fmt(n){return Number(n||0).toLocaleString(EN?'en-US':'ar-SA-u-nu-latn',{maximumFractionDigits:2})+' '+T.sar}
@@ -142,14 +144,14 @@
     if(ov)return;lastFocus=document.activeElement;step=step==='done'?'pick':step;err='';
     ov=document.createElement('div');ov.className='jq-ov';ov.setAttribute('role','dialog');ov.setAttribute('aria-modal','true');ov.setAttribute('aria-label',T.title);ov.dir=EN?'ltr':'rtl';
     ov.innerHTML='<div class="jq"><div class="jq-h"><div><b>'+T.title+'</b><p>'+T.intro+'</p></div><button class="jq-x" data-a="close" aria-label="'+T.close+'">×</button></div><div class="jq-tiers">'+T.tiers+'</div><div class="jq-b"></div><div class="jq-ft"></div></div>';
-    document.body.appendChild(ov);document.documentElement.style.overflow='hidden';
+    document.body.appendChild(ov);document.documentElement.style.overflow='hidden';document.documentElement.classList.add('jq-open');
     ov.addEventListener('click',onClick);ov.addEventListener('input',onInput);ov.addEventListener('focusout',onBlur);document.addEventListener('keydown',onKey);
     var pid=curPid();
     if(pid&&!lines.length){var h1=document.querySelector('h1'),og=document.querySelector('meta[property="og:image"]');if(h1&&h1.textContent.trim())addLine({id:pid,name:h1.textContent.trim().slice(0,160),img:og?og.content:''})}
     loadAll().then(function(){if(pid&&!lines.length){var p=all.find(function(x){return x.id===pid});if(p)addLine(p)}render()}).catch(function(){});
     render();setTimeout(function(){var s=ov&&ov.querySelector('.jq-s');if(s&&window.innerWidth>767)s.focus()},50);
   }
-  function close(){if(!ov)return;ov.remove();ov=null;document.documentElement.style.overflow='';document.removeEventListener('keydown',onKey);if(step==='done'){step='pick';quote=null}if(lastFocus&&lastFocus.focus)lastFocus.focus()}
+  function close(){if(!ov)return;ov.remove();ov=null;document.documentElement.style.overflow='';document.documentElement.classList.remove('jq-open');document.removeEventListener('keydown',onKey);if(step==='done'){step='pick';quote=null}if(lastFocus&&lastFocus.focus)lastFocus.focus()}
   function mount(){
     if(document.querySelector('.jq-btn'))return true;
     var anchor=document.querySelector('.header-inner salla-user-menu')||document.querySelector('salla-user-menu');
@@ -157,8 +159,17 @@
     var b=document.createElement('button');b.type='button';b.className='jq-btn';b.innerHTML=ICON+'<span>'+T.btn+'</span>';b.setAttribute('aria-label',T.title);b.addEventListener('click',open);
     anchor.parentElement.insertBefore(b,anchor);return true;
   }
+  function mkBanner(cls){var b=document.createElement('button');b.type='button';b.className='jq-ban '+cls;b.innerHTML='<span class="ic">'+ICON+'</span><span class="tx"><b>'+T.bT+'</b><small>'+T.bS+'</small></span><span class="go">'+T.bB+'</span>';b.addEventListener('click',open);return b}
+  function mountBanners(){
+    var done=true;
+    var home=document.getElementById('jth-home');
+    if(home&&!home.querySelector('.jq-ban')){var secs=home.querySelectorAll(':scope > section.wrap');if(secs.length>1){var sec=document.createElement('section');sec.className='wrap';sec.appendChild(mkBanner('jq-ban-home'));secs[1].after(sec)}else done=false}
+    if(curPid()&&!document.querySelector('.jq-ban-prod')){var inst=document.querySelector('.main-content form.product-form salla-installment');if(inst)inst.after(mkBanner('jq-ban-prod'));else done=false}
+    if(!home&&document.body.classList.contains('index'))done=false;
+    return done;
+  }
   var st=document.createElement('style');st.textContent=CSS;document.head.appendChild(st);
   window.jothrahOpenQuote=open;
-  if(!mount()){var n=0,iv=setInterval(function(){if(mount()||++n>40)clearInterval(iv)},250)}
+  var n=0;(function tick(){var a=mount(),b=mountBanners();if(!(a&&b)&&++n<60)setTimeout(tick,250)})();
 })();
 /* JTHRAH_QUOTE_END */
