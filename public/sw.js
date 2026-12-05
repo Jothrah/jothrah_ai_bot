@@ -1,4 +1,4 @@
-const CACHE_NAME = "jothrah-admin-pwa-v3";
+const CACHE_NAME = "jothrah-admin-pwa-v4";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -44,7 +44,7 @@ self.addEventListener("notificationclick", (event) => {
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      const section = targetUrl.includes("/admin/bookings") ? "/admin/bookings" : "/admin/conversations";
+      const section = targetUrl.split("?")[0] || "/admin/conversations";
       for (const client of clients) {
         if (client.url.includes(section) && "focus" in client) {
           if (targetUrl.includes("?") && "navigate" in client) {
