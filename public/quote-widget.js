@@ -38,7 +38,7 @@
   var CSS='.jq-btn{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 12px;margin-inline:4px;border-radius:999px;border:1.5px solid #0f3d2b;background:#fff;color:#0f3d2b;font:inherit;font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap;flex:none}'
   +'.jq-btn:hover{background:#0f3d2b;color:#fff}.jq-btn:focus-visible{outline:3px solid #d9a93a;outline-offset:2px}.jq-btn svg{width:18px;height:18px;flex:none}'
   +'@media(max-width:1023px){.jq-btn{width:36px;min-width:36px;height:36px;padding:0;margin-inline:2px;justify-content:center}.jq-btn span{display:none}}'
-  +'.jq-ov{position:fixed;inset:0;z-index:99999;background:rgba(6,24,16,.6);display:flex;align-items:flex-end;justify-content:center}'
+  +'.jq-ov{position:fixed;inset:0;z-index:2147483600;background:rgba(6,24,16,.6);display:flex;align-items:flex-end;justify-content:center}'
   +'@media(min-width:768px){.jq-ov{align-items:center}}'
   +'.jq{background:#fff;color:#102018;width:100%;max-width:760px;max-height:92vh;display:flex;flex-direction:column;border-radius:20px 20px 0 0;overflow:hidden;font-family:inherit;box-shadow:0 20px 60px rgba(0,0,0,.35)}'
   +'@media(min-width:768px){.jq{border-radius:20px;max-height:88vh}}'
