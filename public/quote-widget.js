@@ -145,6 +145,7 @@
     document.body.appendChild(ov);document.documentElement.style.overflow='hidden';
     ov.addEventListener('click',onClick);ov.addEventListener('input',onInput);ov.addEventListener('focusout',onBlur);document.addEventListener('keydown',onKey);
     var pid=curPid();
+    if(pid&&!lines.length){var h1=document.querySelector('h1'),og=document.querySelector('meta[property="og:image"]');if(h1&&h1.textContent.trim())addLine({id:pid,name:h1.textContent.trim().slice(0,160),img:og?og.content:''})}
     loadAll().then(function(){if(pid&&!lines.length){var p=all.find(function(x){return x.id===pid});if(p)addLine(p)}render()}).catch(function(){});
     render();setTimeout(function(){var s=ov&&ov.querySelector('.jq-s');if(s&&window.innerWidth>767)s.focus()},50);
   }
