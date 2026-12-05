@@ -11,6 +11,7 @@ type Params = { params: Promise<{ id: string }> };
 export async function PATCH(req: NextRequest, props: Params) {
   try {
     const { id } = await props.params;
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ ok: false, error: "طلب غير صحيح" }, { status: 400 });
     const body = await req.json().catch(() => ({}));
     const parsed = QUOTE_ADMIN_PATCH.safeParse(body);
     if (!parsed.success) return NextResponse.json({ ok: false, error: "بيانات غير صحيحة" }, { status: 400 });

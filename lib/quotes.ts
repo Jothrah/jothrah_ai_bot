@@ -147,7 +147,7 @@ export function makeQuoteRef() {
 export const QUOTE_ADMIN_PATCH = z.object({
   status: z.enum(QUOTE_STATUSES).optional(),
   adminNote: z.string().max(1000).optional(),
-  paymentLink: z.string().max(500).optional(),
+  paymentLink: z.union([z.literal(""), z.string().max(500).regex(/^https:\/\/[^\s<>"]+$/)]).optional(),
 });
 
 export function quoteCors(origin?: string | null) {
