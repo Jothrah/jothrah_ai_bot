@@ -298,6 +298,7 @@ export default function BookingsClient({
           <Link href="/admin/bookings" aria-current="page">📅 حجوزات</Link>
           <Link href="/admin/finance" prefetch>💰 المالية</Link>
           <a href="/admin/watermark">🖼️ الصور</a>
+          <a href="/admin/quotes">🧾 العروض</a>
         </nav>
         <div className="bk-top-in">
           <div className="bk-logo" aria-hidden="true">ج</div>

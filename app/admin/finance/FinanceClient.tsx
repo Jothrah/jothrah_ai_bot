@@ -306,6 +306,7 @@ export default function FinanceClient({
           <Link href="/admin/bookings" prefetch>📅 حجوزات</Link>
           <Link href="/admin/finance" aria-current="page">💰 المالية</Link>
           <a href="/admin/watermark">🖼️ الصور</a>
+          <a href="/admin/quotes">🧾 العروض</a>
         </nav>
         <div className="fn-top-in">
           <div className="fn-logo" aria-hidden="true">ج</div>

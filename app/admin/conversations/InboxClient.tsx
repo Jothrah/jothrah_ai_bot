@@ -758,6 +758,7 @@ export default function InboxClient({ initialData }: { initialData: InitialData 
             <Link href="/admin/bookings" prefetch>📅 حجوزات</Link>
             <Link href="/admin/finance" prefetch>💰 المالية</Link>
             <a href="/admin/watermark">🖼️ الصور</a>
+            <a href="/admin/quotes">🧾 العروض</a>
           </nav>
           <header className="brand">
             <div className="logo">ج</div>
@@ -784,6 +785,7 @@ export default function InboxClient({ initialData }: { initialData: InitialData 
           <Link href="/admin/bookings" prefetch>📅 حجوزات</Link>
           <Link href="/admin/finance" prefetch>💰 المالية</Link>
             <a href="/admin/watermark">🖼️ الصور</a>
+            <a href="/admin/quotes">🧾 العروض</a>
         </nav>
         <header className="brand">
           <div className="logo">ج</div>
