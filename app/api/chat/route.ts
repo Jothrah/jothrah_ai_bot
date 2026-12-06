@@ -1,4 +1,5 @@
 import { promises as fs } from "fs";
+import { clientIp, findActiveBlock, hashChatIp, isAbusiveMessage, modText, recordStrike } from "@/lib/chat-moderation";
 import path from "path";
 import { NextRequest, NextResponse, after } from "next/server";
 import OpenAI from "openai";
@@ -1024,6 +1025,47 @@ export async function POST(req: NextRequest) {
 
     const shouldRequestHuman = requestHuman || isHumanRequestMessage(message);
 
+    // الحظر: معرّف المتصفح أو IP محظور (7 أيام) → لا نحفظ الرسالة ولا نرسل إشعار
+    const ipHash = await hashChatIp(clientIp(req));
+    const activeBlock = await findActiveBlock(safeVisitorId, ipHash);
+    if (activeBlock) {
+      const blockedText = modText("blocked", language);
+      let conv = (
+        await supabaseAdmin
+          .from("chat_conversations")
+          .select("id, status")
+          .eq("visitor_id", safeVisitorId)
+          .order("last_message_at", { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      ).data as { id: string; status: string } | null;
+      if (!conv || conv.status === "closed") {
+        conv = await upsertConversation({
+          visitorId: safeVisitorId,
+          language,
+          message: "",
+          pageUrl,
+          userAgent,
+          customerKey: safeCustomerKey,
+          metadata: { blocked: true },
+        });
+      }
+      if (conv && conv.status !== "blocked") {
+        await supabaseAdmin.from("chat_conversations").update({ status: "blocked", needs_human: false }).eq("id", conv.id);
+        await saveChatMessage({
+          conversationId: conv.id,
+          senderType: "system",
+          message: blockedText,
+          metadata: { event: "chat_blocked", blockId: activeBlock.id },
+        });
+      }
+      return NextResponse.json(
+        { mode: "blocked", status: "blocked", conversation_id: conv?.id || null, saved: false, language, summary: blockedText },
+        { headers: corsHeaders(origin) },
+      );
+    }
+    const abusivePromise = message ? isAbusiveMessage(message) : Promise.resolve(false);
+
     mark("parsed");
     const conversation = await upsertConversation({
       visitorId: safeVisitorId,
@@ -1112,6 +1154,40 @@ export async function POST(req: NextRequest) {
         fileName: uploadedImage.filePath,
         fileSize: uploadedImage.size,
       });
+    }
+
+    // انتهى الحظر أو انفك: رجّع المحادثة للمساعد
+    if (conversation.status === "blocked") {
+      await supabaseAdmin.from("chat_conversations").update({ status: "ai" }).eq("id", conversation.id);
+      conversation.status = "ai";
+    }
+
+    // ألفاظ بذيئة: تنبيه أول وثاني، والثالثة حظر 7 أيام. بدون إشعار للإدارة.
+    if (await abusivePromise) {
+      const outcome = await recordStrike({
+        visitorId: safeVisitorId,
+        ipHash,
+        conversationId: conversation.id,
+        message,
+      });
+      const replyText = modText(outcome, language);
+      await saveChatMessage({
+        conversationId: conversation.id,
+        senderType: outcome === "blocked" ? "system" : "ai",
+        message: replyText,
+        metadata: { event: outcome === "blocked" ? "chat_blocked" : "moderation_warning", outcome },
+      });
+      return NextResponse.json(
+        {
+          mode: outcome === "blocked" ? "blocked" : "ai",
+          status: outcome === "blocked" ? "blocked" : String(conversation.status || "ai"),
+          conversation_id: conversation.id,
+          saved: true,
+          language,
+          summary: replyText,
+        },
+        { headers: corsHeaders(origin) },
+      );
     }
 
     const currentStatus = String(conversation.status || "ai");

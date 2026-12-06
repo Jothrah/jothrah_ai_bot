@@ -8,7 +8,7 @@
   if (window.__JTH_CHAT_V2__) return;
   window.__JTH_CHAT_V2__ = true;
 
-  var VERSION = "2.0.0";
+  var VERSION = "2.0.1";
   var API = (function () {
     try {
       var s = document.currentScript && document.currentScript.src;
@@ -178,6 +178,8 @@
         elapsed: "مدة الانتظار",
         leaveWarn: "مهندس جذرة على وشك الرد عليك، متأكد تبغى تغادر؟",
         closedTitle: "تم إنهاء المحادثة",
+        blockedTitle: "المحادثة موقوفة",
+        blockedNote: "تم إيقاف المحادثة لمدة 7 أيام بسبب تكرار ألفاظ غير لائقة.",
         rateQ: "كيف كانت خدمتنا؟",
         notePh: "ملاحظة (اختياري)",
         rateSend: "إرسال التقييم",
@@ -273,6 +275,8 @@
         elapsed: "Waiting time",
         leaveWarn: "A specialist is about to reply. Leave anyway?",
         closedTitle: "Conversation ended",
+        blockedTitle: "Chat suspended",
+        blockedNote: "This chat has been suspended for 7 days due to repeated inappropriate language.",
         rateQ: "How was our service?",
         notePh: "Note (optional)",
         rateSend: "Send rating",
@@ -349,6 +353,7 @@
     var st = S.conv && S.conv.status;
     if (!S.conv) return "ai";
     if (st === "closed") return "closed";
+    if (st === "blocked") return "blocked";
     if (st === "needs_human" || st === "human_replied") return "human";
     return "ai";
   }
@@ -906,11 +911,11 @@
   function render() {
     var m = mode();
     var waiting = waitingForHuman();
-    el.st.textContent = m === "closed" ? T.closedTitle : m === "human" ? (waiting ? T.waitingStatus : T.humanStatus) : T.botStatus;
+    el.st.textContent = m === "blocked" ? T.blockedTitle : m === "closed" ? T.closedTitle : m === "human" ? (waiting ? T.waitingStatus : T.humanStatus) : T.botStatus;
     el.human.style.display = m === "ai" ? "" : "none";
     el.bar.style.display = m === "ai" && S.view === "chat" ? "" : "none";
     el.barT.textContent = isAr ? "تفضّل التحدث مع شخص؟" : "Prefer talking to a person?";
-    el.ft.style.display = m === "closed" || S.view === "handoff" ? "none" : "";
+    el.ft.style.display = m === "closed" || m === "blocked" || S.view === "handoff" ? "none" : "";
     el.ta.placeholder = m === "human" ? T.placeholderHuman : T.placeholder;
 
     var html = "";
@@ -931,6 +936,7 @@
       if (S.connecting) html += '<div class="sys"><span>⏳ ' + esc(T.connecting) + "</span></div>";
       if (S.adminTyping && m === "human") html += '<div class="row them human"><div class="bub"><span class="typing"><i></i><i></i><i></i></span> <small style="color:#8a6415">' + esc(T.adminTyping) + "</small></div></div>";
       if (m === "closed") html += rateCard();
+      if (m === "blocked") html += '<div class="rate"><b>' + esc(T.blockedTitle) + "</b><div>" + esc(T.blockedNote) + "</div></div>";
     }
     if (html === lastHtml) return;
     var stick = nearBottom() || !lastHtml;
@@ -1099,7 +1105,7 @@
 
   function send(text, file, preview) {
     text = String(text || "").trim();
-    if ((!text && !file) || S.sending && mode() === "ai") return;
+    if ((!text && !file) || S.sending && mode() === "ai" || mode() === "blocked") return;
     if (S.conv && S.conv.id && store(LS.dismissed) === S.conv.id) store(LS.dismissed, null);
     var p = { lid: uid(), text: text || (file ? (isAr ? "صورة مرفقة" : "Attached image") : ""), file: file || null, preview: preview || "", status: "sending" };
     S.pending.push(p);
@@ -1132,6 +1138,7 @@
           S.cursor = "";
           S.msgs = [];
         }
+        if (res && res.mode === "blocked" && S.conv) S.conv.status = "blocked";
         return sync(!S.cursor);
       })
       .then(function () {

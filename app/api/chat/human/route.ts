@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clientIp, findActiveBlock, hashChatIp, isAbusiveMessage, modText } from "@/lib/chat-moderation";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 import { saveChatEvent, saveChatMessage, upsertConversation } from "@/lib/chat-store";
 import { sendAdminPushNotification } from "@/lib/admin-push";
@@ -78,6 +79,15 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const visitorId = String(body.visitor_id || body.visitorId || "").trim();
     const language = normalizeLanguage(body.language);
+
+    // المحظور ما يقدر يطلب مختص ولا يوصل إشعار للإدارة
+    const blocked = await findActiveBlock(visitorId, await hashChatIp(clientIp(req)));
+    if (blocked) {
+      return NextResponse.json(
+        { mode: "blocked", status: "blocked", conversation_id: blocked.conversation_id, saved: false, language, summary: modText("blocked", language) },
+        { headers: corsHeaders(origin) },
+      );
+    }
     const message = String(body.message || "طلب تواصل مع مختص").trim();
     const pageUrl = String(body.page_url || body.pageUrl || "").trim();
     const customerName = String(body.customer_name || body.customerName || "").trim();
@@ -160,7 +170,7 @@ export async function POST(req: NextRequest) {
       })
       .eq("id", conversation.id);
 
-    await notifyAdminHumanRequest({
+    if (!(await isAbusiveMessage(`${message} ${customerName}`))) await notifyAdminHumanRequest({
       conversationId: conversation.id,
       message,
       customerName,

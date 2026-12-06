@@ -19,7 +19,7 @@ type InitialData = {
   selectedId: string | null;
 };
 
-type Filter = "all" | "waiting" | "unread" | "open" | "closed";
+type Filter = "all" | "waiting" | "unread" | "open" | "closed" | "blocked";
 type QuickReply = { id: string; label: string; text: string };
 
 const QR_KEY = "jth_admin_quick_replies_v2";
@@ -110,6 +110,7 @@ function isWaiting(c: Conversation) {
 }
 function statusInfo(c?: Conversation | null): { label: string; tone: string } {
   if (!c) return { label: "", tone: "muted" };
+  if (c.status === "blocked") return { label: "محظور 🚫", tone: "danger" };
   if (c.status === "closed") return { label: "مغلقة", tone: "muted" };
   if (isWaiting(c)) return { label: "بانتظار المهندس", tone: "danger" };
   if (c.status === "human_replied") return { label: "تم الرد", tone: "ok" };
@@ -427,6 +428,19 @@ export default function InboxClient({ initialData }: { initialData: InitialData 
     flash(res.ok ? "تم إنهاء المحادثة ✅" : "تعذر إنهاء المحادثة");
     refresh();
   }
+  async function toggleBlock() {
+    if (!selectedId || !selected) return;
+    const unblock = selected.status === "blocked";
+    if (!confirm(unblock ? "فك الحظر عن هذا العميل؟" : "حظر هذا العميل 7 أيام؟ ما يقدر يكتب ولا يوصلك منه إشعار.")) return;
+    setMenuOpen(false);
+    const res = await fetch(`/api/admin/conversations/${selectedId}/block`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: unblock ? "unblock" : "block" }),
+    });
+    flash(res.ok ? (unblock ? "تم فك الحظر ✅" : "تم حظر العميل 7 أيام 🚫") : "تعذر الحفظ");
+    refresh();
+  }
   async function deleteConversation() {
     if (!selectedId || !confirm("حذف المحادثة نهائياً مع كل رسائلها؟ لا يمكن التراجع.")) return;
     setMenuOpen(false);
@@ -643,6 +657,7 @@ export default function InboxClient({ initialData }: { initialData: InitialData 
     if (filter === "unread") items = items.filter((c) => Number(c.unread_admin_count) > 0);
     if (filter === "open") items = items.filter((c) => c.status !== "closed");
     if (filter === "closed") items = items.filter((c) => c.status === "closed");
+    if (filter === "blocked") items = items.filter((c) => c.status === "blocked");
     const q = query.trim().toLowerCase();
     if (q)
       items = items.filter((c) =>
@@ -837,6 +852,7 @@ export default function InboxClient({ initialData }: { initialData: InitialData 
             ["unread", "غير مقروء"],
             ["open", "مفتوحة"],
             ["closed", "مغلقة"],
+            ["blocked", "🚫 محظور"],
           ] as Array<[Filter, string]>).map(([k, l]) => (
             <button type="button" key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>
           ))}
@@ -925,6 +941,7 @@ export default function InboxClient({ initialData }: { initialData: InitialData 
                       {phone ? <button type="button" onClick={() => copy(phone, "الجوال")}>📋 نسخ الجوال</button> : null}
                       <button type="button" onClick={() => copy(window.location.href, "رابط المحادثة")}>🔗 نسخ رابط المحادثة</button>
                       {selected.page_url ? <a href={selected.page_url} target="_blank" rel="noopener noreferrer">🛍️ الصفحة اللي كان فيها</a> : null}
+                      <button type="button" onClick={toggleBlock}>{selected.status === "blocked" ? "✅ فك الحظر" : "🚫 حظر 7 أيام"}</button>
                       <button type="button" className="danger" onClick={deleteConversation}>🗑️ حذف المحادثة نهائياً</button>
                     </div>
                   ) : null}
@@ -944,6 +961,12 @@ export default function InboxClient({ initialData }: { initialData: InitialData 
               {messages.map((m, i) => renderMessage(m, messages[i - 1]))}
               {customerTyping ? (
                 <div className="msg in"><div className="bubble typing"><i /><i /><i /> <small>{customerName(selected)} يكتب…</small></div></div>
+              ) : null}
+              {selected.status === "blocked" ? (
+                <div className="closed-note">
+                  🚫 العميل محظور{selected.metadata?.blocked_until ? ` حتى ${new Date(String(selected.metadata.blocked_until)).toLocaleString("ar-SA-u-nu-latn", { dateStyle: "medium", timeStyle: "short" })}` : ""} بسبب ألفاظ غير لائقة.
+                  <p><button type="button" className="btn ghost" onClick={toggleBlock}>فك الحظر</button></p>
+                </div>
               ) : null}
               {selected.status === "closed" ? (
                 <div className="closed-note">

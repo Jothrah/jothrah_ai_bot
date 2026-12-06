@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { clientIp, findActiveBlock, hashChatIp } from "@/lib/chat-moderation";
 import { supabaseAdmin } from "@/lib/supabase-admin";
 
 export const runtime = "nodejs";
@@ -89,6 +90,15 @@ export async function GET(req: NextRequest) {
         { conversation: null, messages: [], state_reason: "conversation_not_found" },
         { headers: corsHeaders(origin) }
       );
+    }
+
+    // انتهى الحظر (7 أيام) أو انفك من الإدارة: رجّع الكتابة للعميل
+    if (conversation.status === "blocked") {
+      const stillBlocked = await findActiveBlock(String(conversation.visitor_id || ""), await hashChatIp(clientIp(req)));
+      if (!stillBlocked) {
+        await supabaseAdmin.from("chat_conversations").update({ status: "ai" }).eq("id", conversation.id);
+        conversation.status = "ai";
+      }
     }
 
     if (customerName || customerPhone || customerEmail) {
