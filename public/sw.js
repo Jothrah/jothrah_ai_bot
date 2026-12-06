@@ -1,4 +1,4 @@
-const CACHE_NAME = "jothrah-admin-pwa-v5";
+const CACHE_NAME = "jothrah-admin-pwa-v6";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -44,7 +44,12 @@ self.addEventListener("notificationclick", (event) => {
   const url = new URL(raw, self.location.origin).href;
 
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
+    // نحفظ الرابط المطلوب: الصفحة تقراه أول ما تفتح أو ترجع للواجهة (أضمن طريقة على الآيفون)
+    caches.open("jothrah-nav")
+      .then((c) => c.put("/__pending_open", new Response(JSON.stringify({ url, at: Date.now() }))))
+      .catch(() => {})
+      .then(() => self.clients.matchAll({ type: "window", includeUncontrolled: true }))
+      .then((clients) => {
       // التطبيق مفتوح: نطلب من الصفحة تنتقل للمحادثة/الطلب نفسه (أضمن على الآيفون من navigate)
       const client = clients.find((c) => c.url.startsWith(self.location.origin + "/admin")) || clients[0];
       if (client) {
