@@ -1,4 +1,4 @@
-const CACHE_NAME = "jothrah-admin-pwa-v4";
+const CACHE_NAME = "jothrah-admin-pwa-v5";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -40,23 +40,18 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
 
-  const targetUrl = event.notification.data?.url || "/admin/conversations";
+  const raw = event.notification.data?.url || "/admin/conversations";
+  const url = new URL(raw, self.location.origin).href;
 
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
-      const section = targetUrl.split("?")[0] || "/admin/conversations";
-      for (const client of clients) {
-        if (client.url.includes(section) && "focus" in client) {
-          if (targetUrl.includes("?") && "navigate" in client) {
-            return client.navigate(targetUrl).then((c) => (c || client).focus());
-          }
-          return client.focus();
-        }
+      // التطبيق مفتوح: نطلب من الصفحة تنتقل للمحادثة/الطلب نفسه (أضمن على الآيفون من navigate)
+      const client = clients.find((c) => c.url.startsWith(self.location.origin + "/admin")) || clients[0];
+      if (client) {
+        client.postMessage({ type: "jothrah-open", url });
+        return client.focus ? client.focus().catch(() => {}) : undefined;
       }
-
-      if (self.clients.openWindow) {
-        return self.clients.openWindow(targetUrl);
-      }
+      if (self.clients.openWindow) return self.clients.openWindow(url);
     })
   );
 });
