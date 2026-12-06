@@ -13,6 +13,8 @@ export async function POST(req: NextRequest) {
     2: { title: "طلب عرض سعر جديد", body: "تجربة 2: عرض سعر بدون رموز", url: "/admin/quotes" },
     3: { title: "طلب عرض سعر جديد 🧾", body: "تجربة 3 — بنفس شكل إشعار العروض — 940.5 ر.س", url: "/admin/quotes?id=test" },
   };
-  await sendAdminPushNotification(variants[v] || variants[1]);
+  const chosen = { ...(variants[v] || variants[1]) };
+  if (typeof body.url === "string" && body.url.startsWith("/admin/")) chosen.url = body.url.slice(0, 200);
+  await sendAdminPushNotification(chosen);
   return NextResponse.json({ ok: true, variant: v });
 }
