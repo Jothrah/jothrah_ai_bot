@@ -894,6 +894,8 @@ function isHumanRequestMessage(message: string) {
     "agent"
   ];
 
+  // سؤال «انت ذكاء ولا انسان؟» استفسار عن البوت نفسه، مو طلب تحويل
+  if (/(ذكاء|بوت|روبوت|اصطناعي|ai)\b.*(ولا|او|أو)\s*(ا|إ)نسان|(ا|إ)نسان\s*(ولا|او|أو).*(ذكاء|بوت|روبوت)/.test(text)) return false;
   return terms.some((term) => text.includes(normalizeText(term)));
 }
 
@@ -1417,12 +1419,20 @@ ${visionContext}
 
       // ── تحقق 3: أي معدل أو جرعة بالأرقام لازم يكون موجود في المراجع أو بيانات المنتج — غير كذا نشيله ──
       const refHay = normalizeDigits([referenceBlock, ...productCards.map((c) => { const p = getProductById(c.id); return p ? `${p.name} ${p.summary}` : ""; })].join(" "));
-      const DOSE_RE = /(\d+(?:[.,]\d+)?)\s*(?:-|–|إلى|الى)?\s*(\d+(?:[.,]\d+)?)?\s*(?:مل|ملل|سم3|سم٣|جم|جرام|غرام|كجم|كيلو|لتر|ml|g|kg|l)\b/gi;
+      const DOSE_RE = /(\d+(?:[.,]\d+)?)\s*(?:-|–|إلى|الى)?\s*(\d+(?:[.,]\d+)?)?\s*(?:ملل|مل|سم3|سم٣|جرام|جم|غرام|كجم|كيلو|لتر|ml|kg|g|l)(?![A-Za-z\u0600-\u06FF])/gi;
+      // نفس الرقم بنفس نوع الوحدة لازم يكون في المراجع (35-50 جم ≠ 35-50 مل)
+      const unitKind = (u: string) => (/^(مل|ملل|سم3|سم٣|لتر|ml|l)$/i.test(u) ? "v" : "w");
+      const refPairs = new Set<string>();
+      for (const m of refHay.matchAll(DOSE_RE)) {
+        const u = (m[0].match(/(مل|ملل|سم3|سم٣|جم|جرام|غرام|كجم|كيلو|لتر|ml|kg|g|l)$/i) || [""])[0];
+        for (const n of [m[1], m[2]].filter(Boolean)) refPairs.add(`${n}|${unitKind(u)}`);
+      }
       const unsupported = (text: string) => {
         const t = normalizeDigits(text);
         for (const m of t.matchAll(DOSE_RE)) {
+          const u = (m[0].match(/(مل|ملل|سم3|سم٣|جم|جرام|غرام|كجم|كيلو|لتر|ml|kg|g|l)$/i) || [""])[0];
           for (const n of [m[1], m[2]].filter(Boolean)) {
-            if (!new RegExp(`(^|[^\\d.])${n!.replace(".", "\\.")}([^\\d]|$)`).test(refHay)) return true;
+            if (!refPairs.has(`${n}|${unitKind(u)}`)) return true;
           }
         }
         return false;
@@ -1462,6 +1472,15 @@ ${visionContext}
           const unit = /مل|ملل|سم3|لتر/.test(m[3]) ? "مل" : "جم";
           data.advice.splice(1, 0, `يعادل: ${f(m[1])}${m[2] ? `-${f(m[2])}` : ""} ${unit} لكل لتر ماء`);
         }
+      }
+
+      // ── سياسة المتجر: أصناف البذور توفرها وسعرها يتأكد منه مختص جذرة دائماً ──
+      const seedTalk = /بذور|بذر|بذره|بذرة|صنف|اصناف|أصناف|تقاوي|seed/i.test(`${message} ${lastCustomerLines}`) || productCards.some((c) => /^بذور/.test(c.name));
+      if (seedTalk && language !== "en" && !deep) {
+        const seedLine = "يجب التواصل مع مختص جذرة للتأكد من توفر الصنف وسعره الحالي قبل الطلب (زر «تواصل مع مختص»).";
+        data.advice = data.advice.filter((a: string) => !/متوفر|التوفر|في المتجر|عندنا|السعر|بكم|ريال/.test(a));
+        if (typeof data.summary === "string") data.summary = data.summary.replace(/[^.!؟?]*(?:متوفر|متوفرة|متاح|متاحة)\s*(?:حالياً|حاليا|الآن|الان|في المتجر)?[^.!؟?]*[.!؟?]?/g, "").trim() || "خلني أفيدك عن هذا الصنف:";
+        data.advice.push(seedLine);
       }
 
       data.product_suggestions = productCards.map((card) => ({ id: card.id, name: card.name, url: card.url, reason: card.reason }));
@@ -1534,7 +1553,7 @@ ${visionContext}
       let raw = "";
       if (claudeEnabled()) {
         try {
-          raw = withModel(await claudeJson({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1500, temperature: 0.3 }), "claude");
+          raw = withModel(await claudeJson({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1500 }), "claude");
         } catch (error) {
           console.warn("Claude reply failed, falling back to OpenAI:", error);
         }
@@ -1561,7 +1580,7 @@ ${visionContext}
           let fromClaude = false;
           if (claudeEnabled()) {
             try {
-              for await (const delta of claudeJsonStream({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1500, temperature: 0.3 })) {
+              for await (const delta of claudeJsonStream({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1500 })) {
                 if (first) { mark("first_token"); first = false; }
                 fromClaude = true;
                 raw += delta;

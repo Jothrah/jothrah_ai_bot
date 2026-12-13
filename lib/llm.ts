@@ -67,7 +67,7 @@ function buildBody(params: {
   return {
     model: claudeModel(),
     max_tokens: params.maxTokens,
-    ...(typeof params.temperature === "number" ? { temperature: params.temperature } : {}),
+    // ملاحظة: نماذج Claude الحديثة ترفض temperature، فما نرسله
     ...(system.length ? { system } : {}),
     messages: [{ role: "user", content: userBlocks.length ? userBlocks : [{ type: "text", text: "-" }] }],
     tools: [
