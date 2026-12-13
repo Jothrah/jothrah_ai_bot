@@ -12,6 +12,7 @@ import { detectLanguage, matchCategories } from "@/lib/matcher";
 import { needsWhatsapp } from "@/lib/safety";
 import { sendAdminPushNotification } from "@/lib/admin-push";
 import { ensureCatalog } from "@/lib/catalog";
+import { storeCategories, categoriesIndex } from "@/lib/store-categories";
 import { buildCatalogIndex, getProductById, activeOf, type ProductCard } from "@/lib/products";
 import { recommendFromGuide, namedProductRate, searchGuide, formatGuideEntries, listsContext, fertilizerKnowledgeContext, fertilizerRateHint } from "@/lib/guide";
 import {
@@ -1273,6 +1274,7 @@ export async function POST(req: NextRequest) {
     // تحديث كتالوج المتجر من سلة بالتوازي مع تحليل الصورة
     const catalogReady = ensureCatalog();
 
+    const categoriesReady = storeCategories();
     const visionAnalysis = imageDataUrl
       ? await analyzeImageFirst({
           client,
@@ -1282,6 +1284,7 @@ export async function POST(req: NextRequest) {
         })
       : null;
     await catalogReady;
+    const liveCategories = await categoriesReady;
 
     /* ───────── المعلومات اللي يحتاجها النموذج عشان يفكر ويرد بنفسه ─────────
      * الكود هنا ما يكتب الرد: يجمع الحقائق (المنتجات، دليل المبيدات، معرفة الأسمدة، سياق المحادثة)
@@ -1355,6 +1358,9 @@ export async function POST(req: NextRequest) {
 الصيغة: الرقم|[النوع]|الاسم|المادة الفعالة|يكافح/يستخدم لـ
 استخدم الرقم كمعرّف المنتج في product_suggestions.
 ${buildCatalogIndex(true)}
+
+تصنيفات المتجر (المسار|الرابط) — ضع في categories رابط التصنيف المناسب (1-2) كلما سأل العميل عن نوع منتجات أو يدوّر شي (بذور، أسمدة، مبيد لآفة معيّنة...)، بنفس العنوان والرابط حرفياً:
+${categoriesIndex(liveCategories) || "(غير متاحة الآن)"}
 `,
         },
         {
@@ -1474,6 +1480,15 @@ ${visionContext}
         }
       }
 
+      // ── التصنيفات: فقط روابط تصنيفات حقيقية من المتجر ──
+      const catByUrl = new Map(liveCategories.map((c) => [c.url, c]));
+      const modelCats = (Array.isArray(data.categories) ? data.categories : [])
+        .map((c: { url?: string }) => catByUrl.get(String(c?.url || "").trim()))
+        .filter(Boolean)
+        .slice(0, 2)
+        .map((c: { title: string; url: string } | undefined) => ({ title: c!.title, url: c!.url }));
+      data.categories = modelCats;
+
       // ── سياسة المتجر: أصناف البذور توفرها وسعرها يتأكد منه مختص جذرة دائماً ──
       const seedTalk = /بذور|بذر|بذره|بذرة|صنف|اصناف|أصناف|تقاوي|seed/i.test(`${message} ${lastCustomerLines}`) || productCards.some((c) => /^بذور/.test(c.name));
       if (seedTalk && language !== "en" && !deep) {
@@ -1531,7 +1546,7 @@ ${visionContext}
         customer_name: customerName || conversation.customer_name || "",
         language,
         analysis_source: data.analysis_source || analysisSource,
-        categories: Array.isArray(data.categories) && data.categories.length ? data.categories : matchedCategories,
+        categories: data.categories,
         whatsapp_needed: deep ? false : Boolean(data.whatsapp_needed || forceWhatsapp),
         whatsapp_url: buildWhatsappUrl(whatsappMessage),
         server_timing: timings,

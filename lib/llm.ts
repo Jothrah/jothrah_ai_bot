@@ -1,6 +1,6 @@
 /* ───────── Claude (Anthropic) لرد البوت ─────────
  * يشتغل فقط إذا ANTHROPIC_API_KEY موجود في إعدادات Vercel؛ غير كذا البوت يكمل على OpenAI مثل قبل.
- * الرد يرجع JSON بنفس شكل OpenAI (نجبر Claude يرد عبر أداة بنفس الـ schema)، فباقي الكود ما يتغير.
+ * الرد يرجع JSON بنفس شكل OpenAI (مخرجات منظمة بنفس الـ schema)، فباقي الكود ما يتغير.
  * البث: نرسل أجزاء الـ JSON أول بأول مثل OpenAI، فالويدجت يعرض الرد وهو يُكتب. */
 
 type ChatPart =
@@ -40,6 +40,19 @@ function toBlocks(content: ChatMessage["content"]): ClaudeBlock[] {
   return out;
 }
 
+/** يشيل القيود اللي ما تدعمها المخرجات المنظمة (maxItems وغيرها) ويتأكد إن additionalProperties = false. */
+function sanitizeSchema(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(sanitizeSchema);
+  if (!node || typeof node !== "object") return node;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+    if (["maxItems", "minItems", "minimum", "maximum", "minLength", "maxLength", "strict"].includes(k)) continue;
+    out[k] = sanitizeSchema(v);
+  }
+  if (out.type === "object" && out.additionalProperties === undefined) out.additionalProperties = false;
+  return out;
+}
+
 function buildBody(params: {
   messages: ChatMessage[];
   schema: Record<string, unknown>;
@@ -70,14 +83,8 @@ function buildBody(params: {
     // ملاحظة: نماذج Claude الحديثة ترفض temperature، فما نرسله
     ...(system.length ? { system } : {}),
     messages: [{ role: "user", content: userBlocks.length ? userBlocks : [{ type: "text", text: "-" }] }],
-    tools: [
-      {
-        name: params.name,
-        description: "Return the reply for the customer in this exact structure.",
-        input_schema: params.schema,
-      },
-    ],
-    tool_choice: { type: "tool", name: params.name },
+    // مخرجات منظمة رسمية (JSON مطابق للـ schema) — النماذج الحديثة ما تدعم إجبار أداة
+    output_config: { format: { type: "json_schema", schema: sanitizeSchema(params.schema) } },
     ...(params.stream ? { stream: true } : {}),
   };
 }
@@ -113,10 +120,11 @@ export async function claudeJson(params: {
   const t = setTimeout(() => ctrl.abort(), params.timeoutMs || 45000);
   try {
     const res = await post(buildBody(params), ctrl.signal);
-    const data = (await res.json()) as { content?: Array<{ type: string; input?: unknown }> };
-    const tool = (data.content || []).find((b) => b.type === "tool_use");
-    if (!tool || !tool.input) throw new Error("Claude returned no structured reply");
-    return JSON.stringify(tool.input);
+    const data = (await res.json()) as { content?: Array<{ type: string; text?: string }>; stop_reason?: string };
+    const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text || "").join("");
+    if (!text.trim()) throw new Error(`Claude returned no text (stop_reason: ${data.stop_reason || "?"})`);
+    JSON.parse(text); // يتأكد إنه JSON سليم، وإلا نرجع لـ OpenAI
+    return text;
   } finally {
     clearTimeout(t);
   }
@@ -147,15 +155,15 @@ export async function* claudeJsonStream(params: {
         if (!line.startsWith("data:")) continue;
         const payload = line.slice(5).trim();
         if (!payload) continue;
-        let j: { type?: string; delta?: { type?: string; partial_json?: string }; error?: { message?: string } };
+        let j: { type?: string; delta?: { type?: string; text?: string }; error?: { message?: string } };
         try {
           j = JSON.parse(payload);
         } catch {
           continue;
         }
         if (j.type === "error") throw new Error(`Claude stream error: ${j.error?.message || "unknown"}`);
-        if (j.type === "content_block_delta" && j.delta?.type === "input_json_delta" && j.delta.partial_json) {
-          yield j.delta.partial_json;
+        if (j.type === "content_block_delta" && j.delta?.type === "text_delta" && j.delta.text) {
+          yield j.delta.text;
         }
       }
     }
