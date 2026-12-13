@@ -13,6 +13,7 @@ import { needsWhatsapp } from "@/lib/safety";
 import { sendAdminPushNotification } from "@/lib/admin-push";
 import { ensureCatalog, catalogNumber as catalogNumberOf } from "@/lib/catalog";
 import { storeCategories, categoriesIndex } from "@/lib/store-categories";
+import { ownerNotesText } from "@/lib/owner-notes";
 import { buildCatalogIndex, getProductById, activeOf, type ProductCard } from "@/lib/products";
 import { recommendFromGuide, namedProductRate, searchGuide, formatGuideEntries, listsContext, fertilizerKnowledgeContext, fertilizerRateHint } from "@/lib/guide";
 import {
@@ -1363,6 +1364,9 @@ export async function POST(req: NextRequest) {
 الصيغة: الرقم|[النوع]|الاسم|المادة الفعالة|يكافح/يستخدم لـ
 استخدم الرقم كمعرّف المنتج في product_suggestions.
 ${buildCatalogIndex(true)}
+
+ملاحظات صاحب المتجر (مهندس جذرة) عن منتجات معيّنة — معلومات موثوقة، استخدمها في الترشيح والمقارنة:
+${ownerNotesText()}
 
 تصنيفات المتجر (المسار|الرابط) — ضع في categories رابط التصنيف المناسب (1-2) كلما سأل العميل عن نوع منتجات أو يدوّر شي (بذور، أسمدة، مبيد لآفة معيّنة...)، بنفس العنوان والرابط حرفياً:
 ${categoriesIndex(liveCategories) || "(غير متاحة الآن)"}
