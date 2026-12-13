@@ -39,6 +39,7 @@
     nudge: "jth2_nudge_seen",
     pushOk: "jth2_push_ok",
     pushLater: "jth2_push_later",
+    introDone: "jth2_intro_done",
   };
 
   /* ------------------------------------------------------------------ */
@@ -630,6 +631,9 @@
     ".body{flex:1;overflow-y:auto;padding:16px 14px 10px;background:var(--bg);scroll-behavior:smooth;overscroll-behavior:contain}" +
     ".welcome{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px;margin-bottom:12px}" +
     ".welcome h3{margin:0 0 6px;font-size:18px;color:var(--g)}.welcome p{margin:0 0 8px;color:#2b3a36}" +
+    ".who{background:#f4f8f6;border:1px solid var(--line);border-radius:14px;padding:10px;margin:8px 0}.who .who-t{margin:0 0 6px;font-size:13px;color:#2b3a36}" +
+    ".who input{display:block;width:100%;box-sizing:border-box;margin:0 0 6px;padding:9px 10px;border:1px solid #cfd9d5;border-radius:10px;font:inherit;font-size:15px;background:#fff;color:#14231f}" +
+    ".who-b{display:flex;gap:8px}.who-b button{flex:1;padding:9px;border-radius:10px;font:inherit;font-size:14px;cursor:pointer;border:1px solid var(--g)}.who-ok{background:var(--g);color:#fff}.who-skip{background:#fff;color:var(--g)}" +
     ".chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}" +
     ".chip{border:1.5px solid #cfe0db;background:#fff;color:var(--g);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:700;cursor:pointer}.chip:hover{background:var(--g3);border-color:var(--g)}" +
     ".row{display:flex;margin:7px 0;gap:8px;align-items:flex-end}.row.me{justify-content:flex-start}.row.them{justify-content:flex-end}" +
@@ -838,7 +842,15 @@
   function welcome() {
     var id = identity();
     var nm = id.user && id.user.name ? " " + id.user.name.split(" ")[0] : "";
-    return '<div class="welcome"><h3>' + esc(T.hello + nm) + " 👋</h3><p>" + esc(T.intro) + "</p><p style=\"color:#55645f;font-size:13px\">" + esc(T.introHuman) + '</p><div class="chips">' +
+    var known = (id.user && id.user.name) || store(LS.name) || store(LS.introDone);
+    if (!nm && store(LS.name)) nm = " " + String(store(LS.name)).split(" ")[0];
+    // اسم وجوال اختياري في بداية المحادثة: حتى ما تطلع المحادثة في لوحة التحكم «زائر بدون اسم»
+    var who = known ? "" :
+      '<div class="who"><p class="who-t">' + esc(isAr ? "عرّفنا عليك (اختياري) عشان نخدمك أسرع:" : "Introduce yourself (optional) so we can help faster:") + "</p>" +
+      '<input class="who-n" type="text" autocomplete="name" maxlength="60" placeholder="' + esc(isAr ? "الاسم" : "Name") + '">' +
+      '<input class="who-p" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="' + esc(isAr ? "رقم الجوال" : "Mobile number") + '">' +
+      '<div class="who-b"><button type="button" class="who-ok">' + esc(isAr ? "حفظ" : "Save") + '</button><button type="button" class="who-skip">' + esc(isAr ? "تخطي" : "Skip") + "</button></div></div>";
+    return '<div class="welcome"><h3>' + esc(T.hello + nm) + " 👋</h3><p>" + esc(T.intro) + "</p><p style=\"color:#55645f;font-size:13px\">" + esc(T.introHuman) + "</p>" + who + '<div class="chips">' +
       T.chips.map(function (c, i) {
         return '<button type="button" class="chip st' + i + '" data-q="' + esc(c[1]) + '">' + c[0] + " " + esc(c[1]) + "</button>";
       }).join("") + "</div></div>";
@@ -1339,6 +1351,17 @@
       if (mode() === "ai" && ORDER_RE.test(text)) return handleOrderQuestion(text);
       return send(text);
     }
+    if (t.closest(".who-ok")) {
+      var wn = root.querySelector(".who-n"), wp = root.querySelector(".who-p");
+      var nv = wn ? String(wn.value || "").trim().slice(0, 60) : "";
+      var pv = wp ? String(wp.value || "").replace(/[^\d+]/g, "").slice(0, 20) : "";
+      if (nv) store(LS.name, nv);
+      if (pv.length >= 9) store(LS.phone, pv);
+      store(LS.introDone, "1");
+      lastHtml = "";
+      return render();
+    }
+    if (t.closest(".who-skip")) { store(LS.introDone, "1"); lastHtml = ""; return render(); }
     if (t.closest(".human2")) { S.view = "handoff"; return render(); }
     if (t.closest(".notif-on")) { askNotifications(); return; }
     if (t.closest(".push-ok")) { openPushWindow(); return; }

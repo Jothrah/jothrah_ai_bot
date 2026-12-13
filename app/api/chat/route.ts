@@ -11,7 +11,7 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { detectLanguage, matchCategories } from "@/lib/matcher";
 import { needsWhatsapp } from "@/lib/safety";
 import { sendAdminPushNotification } from "@/lib/admin-push";
-import { ensureCatalog } from "@/lib/catalog";
+import { ensureCatalog, catalogNumber as catalogNumberOf } from "@/lib/catalog";
 import { storeCategories, categoriesIndex } from "@/lib/store-categories";
 import { buildCatalogIndex, getProductById, activeOf, type ProductCard } from "@/lib/products";
 import { recommendFromGuide, namedProductRate, searchGuide, formatGuideEntries, listsContext, fertilizerKnowledgeContext, fertilizerRateHint } from "@/lib/guide";
@@ -1143,7 +1143,7 @@ export async function POST(req: NextRequest) {
     mark("conversation");
     const historyPromise = supabaseAdmin
       .from("chat_messages")
-      .select("sender_type, message, created_at")
+      .select("sender_type, message, created_at, metadata")
       .eq("conversation_id", conversation.id)
       .eq("visible_to_customer", true)
       .in("sender_type", ["customer", "ai", "human"])
@@ -1317,7 +1317,12 @@ export async function POST(req: NextRequest) {
     const historyText = historyRows
       .reverse()
       .map((row: any) =>
-        `${row.sender_type === "customer" ? "العميل" : row.sender_type === "human" ? "مهندس جذرة" : "المساعد"}: ${String(row.message).slice(0, 500)}`,
+        `${row.sender_type === "customer" ? "العميل" : row.sender_type === "human" ? "مهندس جذرة" : "المساعد"}: ${String(row.message).slice(0, 500)}${
+          // المنتجات اللي عرضها المساعد في ردّه، حتى يفهم «وش الفرق بين هذولا؟» أو «الأول ولا الثاني؟»
+          row.sender_type === "ai" && Array.isArray(row.metadata?.products) && row.metadata.products.length
+            ? ` [المنتجات المعروضة للعميل: ${row.metadata.products.map((p: any) => `${getProductById(p.id) ? `#${catalogNumberOf(p.id)} ` : ""}${String(p.name || "").slice(0, 80)}`).join("؛ ")}]`
+            : ""
+        }`,
       )
       .join("\n");
 
