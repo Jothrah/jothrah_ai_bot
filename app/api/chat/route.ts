@@ -3,6 +3,7 @@ import { clientIp, findActiveBlock, hashChatIp, isAbusiveMessage, modText, recor
 import path from "path";
 import { NextRequest, NextResponse, after } from "next/server";
 import OpenAI from "openai";
+import { claudeEnabled, claudeJson, claudeJsonStream, type ChatMessage } from "@/lib/llm";
 
 import { jothrahSystemPrompt } from "@/lib/jothrah-system-prompt";
 import { buildWhatsappUrl } from "@/lib/whatsapp";
@@ -570,78 +571,7 @@ function fallbackVisionAnalysis(language: Language): VisionAnalysis {
   };
 }
 
-async function analyzeImageFirst(params: {
-  client: OpenAI;
-  imageDataUrl: string;
-  message: string;
-  language: Language;
-}): Promise<VisionAnalysis> {
-  const { client, imageDataUrl, message, language } = params;
-
-  const prompt =
-    language === "ar"
-      ? `
-حلل الصورة كخبير مبدئي في آفات الصحة العامة والزراعة لمتجر جذرة.
-
-المطلوب:
-- حدد ما الذي يظهر بالصورة إن أمكن.
-- هل هي حشرة منزلية؟ آفة نباتية؟ مرض نبات؟ أثر قارض؟ أم غير واضح؟
-- لا تجزم إذا الصورة غير واضحة.
-- لا تعطي جرعات مبيدات.
-- crop: اسم نبات واحد محدد بالعربي (مثل: الطماطم، الخيار، النخيل، الفلفل، العنب، المانجو)، أو "" إذا غير متأكد من نوع النبات. لا تكتب كلمات عامة مثل "نباتات" أو "نبات".
-- فرّق بدقة: البياض الدقيقي = مسحوق أبيض دقيقي على سطح الورقة يُمسح باليد؛ البياض الزغبي = بقع صفراء/بنية زاوية على السطح العلوي مع زغب رمادي أو بنفسجي على السطح السفلي. إذا ما تقدر تفرق بينهما فاجعل confidence = "medium".
-- pest_or_disease: الاسم العربي الشائع للآفة أو المرض الأرجح (مثل: المن، الذبابة البيضاء، التربس، العناكب، صانعات الأنفاق، البياض الدقيقي، البياض الزغبي، العفن الرمادي، اللفحة المتأخرة، سوسة النخيل الحمراء)، أو "" إذا غير واضح. لا تخمّن اسماً إذا الثقة منخفضة.
-- إذا كانت الصورة غير واضحة أو الحالة خطرة أو تحتاج تشخيص مباشر، اجعل whatsapp_needed = true.
-
-رسالة العميل:
-${message || "لا توجد رسالة، الصورة فقط."}
-
-أعد JSON فقط.
-`
-      : `
-Analyze the image as an initial public-health and agricultural pest assistant for Jothrah.
-
-Required:
-- Identify what appears in the image if possible.
-- Is it a household insect, plant pest, plant disease, rodent sign, or unclear?
-- Do not be overconfident if the image is unclear.
-- Do not provide pesticide dosage.
-- crop: the plant/crop shown, in Arabic (e.g. الطماطم، الخيار، النخيل), or "" if none/unsure.
-- pest_or_disease: the most likely pest or disease, common Arabic name (e.g. المن، الذبابة البيضاء، البياض الدقيقي), or "" if unclear. Do not guess when confidence is low.
-- If the image is unclear, risky, or needs direct review, set whatsapp_needed = true.
-
-Customer message:
-${message || "No message, image only."}
-
-Return JSON only.
-`;
-
-  try {
-    const completion = await client.chat.completions.create({
-      model: getModel(),
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: prompt,
-            },
-            {
-              type: "image_url",
-              image_url: {
-                url: imageDataUrl,
-              },
-            },
-          ] as any,
-        },
-      ],
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "jothrah_image_analysis",
-          strict: true,
-          schema: {
+const VISION_SCHEMA: Record<string, unknown> = {
             type: "object",
             additionalProperties: false,
             properties: {
@@ -690,7 +620,95 @@ Return JSON only.
               "whatsapp_needed",
               "whatsapp_reason",
             ],
-          },
+          };
+
+async function analyzeImageFirst(params: {
+  client: OpenAI;
+  imageDataUrl: string;
+  message: string;
+  language: Language;
+}): Promise<VisionAnalysis> {
+  const { client, imageDataUrl, message, language } = params;
+
+  const prompt =
+    language === "ar"
+      ? `
+حلل الصورة كخبير مبدئي في آفات الصحة العامة والزراعة لمتجر جذرة.
+
+المطلوب:
+- حدد ما الذي يظهر بالصورة إن أمكن.
+- هل هي حشرة منزلية؟ آفة نباتية؟ مرض نبات؟ أثر قارض؟ أم غير واضح؟
+- لا تجزم إذا الصورة غير واضحة.
+- لا تعطي جرعات مبيدات.
+- crop: اسم نبات واحد محدد بالعربي (مثل: الطماطم، الخيار، النخيل، الفلفل، العنب، المانجو)، أو "" إذا غير متأكد من نوع النبات. لا تكتب كلمات عامة مثل "نباتات" أو "نبات".
+- فرّق بدقة: البياض الدقيقي = مسحوق أبيض دقيقي على سطح الورقة يُمسح باليد؛ البياض الزغبي = بقع صفراء/بنية زاوية على السطح العلوي مع زغب رمادي أو بنفسجي على السطح السفلي. إذا ما تقدر تفرق بينهما فاجعل confidence = "medium".
+- pest_or_disease: الاسم العربي الشائع للآفة أو المرض الأرجح (مثل: المن، الذبابة البيضاء، التربس، العناكب، صانعات الأنفاق، البياض الدقيقي، البياض الزغبي، العفن الرمادي، اللفحة المتأخرة، سوسة النخيل الحمراء)، أو "" إذا غير واضح. لا تخمّن اسماً إذا الثقة منخفضة.
+- إذا كانت الصورة غير واضحة أو الحالة خطرة أو تحتاج تشخيص مباشر، اجعل whatsapp_needed = true.
+
+رسالة العميل:
+${message || "لا توجد رسالة، الصورة فقط."}
+
+أعد JSON فقط.
+`
+      : `
+Analyze the image as an initial public-health and agricultural pest assistant for Jothrah.
+
+Required:
+- Identify what appears in the image if possible.
+- Is it a household insect, plant pest, plant disease, rodent sign, or unclear?
+- Do not be overconfident if the image is unclear.
+- Do not provide pesticide dosage.
+- crop: the plant/crop shown, in Arabic (e.g. الطماطم، الخيار، النخيل), or "" if none/unsure.
+- pest_or_disease: the most likely pest or disease, common Arabic name (e.g. المن، الذبابة البيضاء، البياض الدقيقي), or "" if unclear. Do not guess when confidence is low.
+- If the image is unclear, risky, or needs direct review, set whatsapp_needed = true.
+
+Customer message:
+${message || "No message, image only."}
+
+Return JSON only.
+`;
+
+  if (claudeEnabled()) {
+    try {
+      const raw = await claudeJson({
+        messages: [{ role: "user", content: [{ type: "text", text: prompt }, { type: "image_url", image_url: { url: imageDataUrl } }] }],
+        schema: VISION_SCHEMA,
+        name: "jothrah_image_analysis",
+        maxTokens: 700,
+        timeoutMs: 30000,
+      });
+      return JSON.parse(raw) as VisionAnalysis;
+    } catch (error) {
+      console.warn("Claude image analysis failed, falling back to OpenAI:", error);
+    }
+  }
+
+  try {
+    const completion = await client.chat.completions.create({
+      model: getModel(),
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: prompt,
+            },
+            {
+              type: "image_url",
+              image_url: {
+                url: imageDataUrl,
+              },
+            },
+          ] as any,
+        },
+      ],
+      response_format: {
+        type: "json_schema",
+        json_schema: {
+          name: "jothrah_image_analysis",
+          strict: true,
+          schema: VISION_SCHEMA,
         },
       },
       max_completion_tokens: 500,
@@ -1743,9 +1761,20 @@ ${historyText || "(none)"}
 
     // الأسئلة العميقة ما تُبث حتى لا يظهر للعميل أي نص قبل استبداله بالتحويل للمهندس
     if (!wantStream || DEEP_RE.test(normalizeArabicLite(message))) {
-      const completion = await client.chat.completions.create(completionParams);
+      let raw = "";
+      if (claudeEnabled()) {
+        try {
+          raw = await claudeJson({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1024, temperature: 0.2 });
+        } catch (error) {
+          console.warn("Claude reply failed, falling back to OpenAI:", error);
+        }
+      }
+      if (!raw) {
+        const completion = await client.chat.completions.create(completionParams);
+        raw = completion.choices[0]?.message?.content || "{}";
+      }
       mark("model");
-      const payload = await finalize(completion.choices[0]?.message?.content || "{}");
+      const payload = await finalize(raw);
       return NextResponse.json(payload, { headers: corsHeaders(origin) });
     }
 
@@ -1757,14 +1786,31 @@ ${historyText || "(none)"}
         try {
           // حشوة 2KB حتى لا يحجز المتصفح أول البث (MIME sniffing في XHR)
           controller.enqueue(encoder.encode(" ".repeat(2048) + "\n"));
-          const modelStream = await client.chat.completions.create({ ...completionParams, stream: true });
           let first = true;
-          for await (const chunk of modelStream) {
-            const delta = chunk.choices[0]?.delta?.content || "";
-            if (!delta) continue;
-            if (first) { mark("first_token"); first = false; }
-            raw += delta;
-            controller.enqueue(encoder.encode(delta));
+          let fromClaude = false;
+          if (claudeEnabled()) {
+            try {
+              for await (const delta of claudeJsonStream({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1024, temperature: 0.2 })) {
+                if (first) { mark("first_token"); first = false; }
+                fromClaude = true;
+                raw += delta;
+                controller.enqueue(encoder.encode(delta));
+              }
+            } catch (error) {
+              // فشل قبل ما يوصل أي جزء للعميل ← نكمل على OpenAI؛ بعد ما بدأ البث ما نقدر نبدّل
+              if (fromClaude) throw error;
+              console.warn("Claude stream failed, falling back to OpenAI:", error);
+            }
+          }
+          if (!fromClaude) {
+            const modelStream = await client.chat.completions.create({ ...completionParams, stream: true });
+            for await (const chunk of modelStream) {
+              const delta = chunk.choices[0]?.delta?.content || "";
+              if (!delta) continue;
+              if (first) { mark("first_token"); first = false; }
+              raw += delta;
+              controller.enqueue(encoder.encode(delta));
+            }
           }
           mark("model");
           const payload = await finalize(raw);
