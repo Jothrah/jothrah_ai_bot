@@ -1496,8 +1496,8 @@ ${visionContext}
       if (seedTalk && asksStockOrPrice && language !== "en" && !deep) {
         const seedLine = "يجب التواصل مع مختص جذرة للتأكد من توفر الصنف وسعره الحالي قبل الطلب (زر «تواصل مع مختص»).";
         data.advice = data.advice.filter((a: string) => !/متوفر|التوفر|في المتجر|عندنا|السعر|بكم|ريال|مختص جذرة/.test(a));
+        if (typeof data.summary === "string") data.summary = data.summary.replace(/[^.!؟?]*(?:متوفر في المتجر|متوفرة في المتجر|موجود في المتجر|متوفر عندنا|متوفرة عندنا|ريال)[^.!؟?]*[.!؟?]?/g, "").trim() || "خلني أفيدك عن هذا الصنف:";
         const alreadySaid = /مختص جذرة/.test(String(data.summary || ""));
-        if (typeof data.summary === "string") data.summary = data.summary.replace(/[^.!؟?]*(?:متوفر|متوفرة|متاح|متاحة)\s*(?:حالياً|حاليا|الآن|الان|في المتجر)?[^.!؟?]*[.!؟?]?/g, "").trim() || "خلني أفيدك عن هذا الصنف:";
         if (!alreadySaid) data.advice.push(seedLine);
       }
 
