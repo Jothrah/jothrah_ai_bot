@@ -1571,7 +1571,7 @@ ${visionContext}
       let raw = "";
       if (claudeEnabled()) {
         try {
-          raw = withModel(await claudeJson({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1500 }), "claude");
+          raw = withModel(await claudeJson({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 4096 }), "claude");
         } catch (error) {
           console.warn("Claude reply failed, falling back to OpenAI:", error);
         }
@@ -1598,7 +1598,7 @@ ${visionContext}
           let fromClaude = false;
           if (claudeEnabled()) {
             try {
-              for await (const delta of claudeJsonStream({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1500 })) {
+              for await (const delta of claudeJsonStream({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 4096 })) {
                 if (first) { mark("first_token"); first = false; }
                 fromClaude = true;
                 raw += delta;
