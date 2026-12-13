@@ -19,6 +19,7 @@ let catalogCache = "";
 onCatalogChange(() => {
   products = catalogProducts();
   catalogCache = "";
+  richCatalogCache = "";
   activeSkelCache = null;
 });
 
@@ -42,20 +43,28 @@ export function productType(p: StoreProduct) {
  * فهرس مختصر لكل منتجات المتجر يُرسل للنموذج.
  * يوضع في بداية رسائل النظام حتى يستفيد من التخزين المؤقت للـ prompt.
  */
-export function buildCatalogIndex() {
-  if (catalogCache) return catalogCache;
+let richCatalogCache = "";
+export function buildCatalogIndex(rich = false) {
+  if (!rich && catalogCache) return catalogCache;
+  if (rich && richCatalogCache) return richCatalogCache;
 
-  // فهرس مضغوط (المعرّف + الاسم + المادة الفعالة) لتسريع رد البوت
-  catalogCache = products
+  // فهرس مضغوط (المعرّف + الاسم + المادة الفعالة) — والنسخة الغنية تضيف الآفات/الاستخدامات حتى يختار النموذج بنفسه
+  const out = products
     .map((p) => {
       // رقم قصير ثابت بدل المعرّف الطويل: النموذج ينسخه بدقة أعلى
       const parts = [String(catalogNumber(p.id)), `[${productType(p)}]`, p.name];
       if (p.active && !p.name.includes(p.active)) parts.push(p.active);
+      if (rich) {
+        const uses = (p.targets || []).join("، ").replace(/\s+/g, " ").trim().slice(0, 140);
+        if (uses) parts.push(uses);
+      }
       return parts.join("|");
     })
     .join("\n");
 
-  return catalogCache;
+  if (rich) richCatalogCache = out;
+  else catalogCache = out;
+  return out;
 }
 
 export function getProductById(id: unknown) {
@@ -307,8 +316,17 @@ function lev(a: string, b: string, max: number) {
 }
 
 /** الكلمات المميزة لاسم المنتج (الاسم التجاري غالباً) */
+// كلمات وصفية في أسماء المنتجات وليست أسماء تجارية: محاصيل (بذور طماطم…)، آفات (مبيد المن والذبابة…)، أدوات (صينية تشتيل…)
+// بدونها كان «عندي المن على الطماطم» يُفهم إنه يقصد «بذور طماطم»، و«السدر الصيني» يُفهم «صينية تشتيل»
+const NON_BRAND_WORDS = new Set(
+  "طماطم بندوره خيار باذنجان بطيخ كوسه كوسا فلفل ملفوف كرنب خس بروكلي قرنبيط ذره جزر بصل ثوم شمام نجيله نجيل بامية باميه فراوله بقدونس كزبره ورد نخيل نخله ليمون حمضيات عنب مانجو احمر اصفر اخضر حلوه هجين عاليه الانبات انبات الجوده صيفي شتوي ذبابه ذباب بيضاء تربس عناكب عنكبوت حشرات حشره دوده ديدان سوسه قشريه حفار صينيه صيني صواني تشتيل بلاستيك عين مرشه رشاش مصيده اكياس كيس شريط لاصق"
+    .split(" ")
+    .map((w) => looseAr(w)),
+);
+
 function brandTokens(p: StoreProduct) {
-  const ok = (w: string) => w.length >= 4 && !/^\d/.test(w) && !GENERIC_WORDS.has(w) && !GENERIC_WORDS.has("ال" + w);
+  const bare = (w: string) => w.replace(/^(وال|و|ال)(?=.{3,})/, "");
+  const ok = (w: string) => w.length >= 4 && !/^\d/.test(w) && !GENERIC_WORDS.has(w) && !GENERIC_WORDS.has("ال" + w) && !NON_BRAND_WORDS.has(w) && !NON_BRAND_WORDS.has(bare(w)) && !GENERIC_WORDS.has(bare(w));
   // الاسم التجاري = أول كلمة مميزة في اسم المنتج (أكوكيم، لورد…) + حقل العلامة إن وجد
   const first = looseAr(p.name).split(" ").map((w) => w.replace(/^ال/, "")).find(ok);
   const brand = looseAr(p.brand || "").split(" ").map((w) => w.replace(/^ال/, "")).filter(ok);

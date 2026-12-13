@@ -23,7 +23,7 @@ export function claudeEnabled() {
 }
 
 export function claudeModel() {
-  return process.env.ANTHROPIC_MODEL || "claude-haiku-5-5";
+  return process.env.ANTHROPIC_MODEL || "claude-sonnet-5-5";
 }
 
 function toBlocks(content: ChatMessage["content"]): ClaudeBlock[] {

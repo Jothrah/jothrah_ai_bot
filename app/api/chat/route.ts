@@ -11,9 +11,9 @@ import { supabaseAdmin } from "@/lib/supabase-admin";
 import { detectLanguage, matchCategories } from "@/lib/matcher";
 import { needsWhatsapp } from "@/lib/safety";
 import { sendAdminPushNotification } from "@/lib/admin-push";
-import { ensureCatalog, catalogNumber } from "@/lib/catalog";
-import { buildCatalogIndex, hydrateProductSuggestions, alignAdviceWithProducts, getProductById, productType, findMentionedProducts } from "@/lib/products";
-import { recommendFromGuide, namedProductRate, mentionedCatalogNos, searchGuide, formatGuideEntries, listsContext, fertilizerKnowledgeContext, fertilizerRateHint } from "@/lib/guide";
+import { ensureCatalog } from "@/lib/catalog";
+import { buildCatalogIndex, getProductById, activeOf, type ProductCard } from "@/lib/products";
+import { recommendFromGuide, namedProductRate, searchGuide, formatGuideEntries, listsContext, fertilizerKnowledgeContext, fertilizerRateHint } from "@/lib/guide";
 import {
   saveChatAttachment,
   saveChatEvent,
@@ -818,12 +818,12 @@ const responseSchema = {
       advice: {
         type: "array",
         items: { type: "string" },
-        maxItems: 2,
+        maxItems: 5,
       },
       questions: {
         type: "array",
         items: { type: "string" },
-        maxItems: 1,
+        maxItems: 2,
       },
       categories: {
         type: "array",
@@ -870,45 +870,6 @@ const responseSchema = {
 } as const;
 
 
-
-/* ───────── طلب عام بدون تفاصيل ─────────
- * "أبغى سماد مناسب"، "أبحث عن بذور"، "من وين بذور"، "أبي مبيد": ما فيه محصول ولا مشكلة محددة،
- * فالصح نسأل العميل أسئلة قصيرة بدل ما نرشح منتجات عشوائية. */
-const VAGUE_CROP_RE = /طماطم|بندوره|خيار|كوسا|كوسه|باذنجان|فلفل|بطاطس|بصل|ثوم|ملفوف|كرنب|خس|بطيخ|شمام|فراوله|نخل|نخيل|تمر|ليمون|برتقال|حمضيات|مانجو|عنب|تين|رمان|زيتون|تفاح|قمح|ذره|شعير|برسيم|نجيل|ثيل|ورد|زهور|بروكلي|قرنبيط|جزر|باميا|سدر|خضار|خضروات|فاكهه|اشجار|شجر|حديقه|بيوت محميه|صوب/;
-const VAGUE_PROBLEM_RE = /اصفرار|ذبول|ضعف|تساقط|نقص|تزهير|ازهار|اثمار|عقد|جذور|تجذير|نمو خضري|حشر|آف|افه|مرض|فطر|عفن|بياض|تبقع|صرصور|صراصير|نمل|بعوض|ذباب|بق|سوس|دود|المن|تربس|عنكب|فئران|قوارض|حشائش|اعشاب|عشب/;
-function vagueNeed(message: string): { summary: string; questions: string[] } | null {
-  const t = normalizeText(message);
-  if (!t || t.split(" ").length > 8) return null;
-  if (VAGUE_CROP_RE.test(t) || VAGUE_PROBLEM_RE.test(t)) return null;
-  if (/سماد|اسمده|تسميد|مغذي|منشط|محفز/.test(t)) {
-    return {
-      summary: "أكيد أساعدك تختار السماد المناسب 🌱 بس عطني تفاصيل بسيطة:",
-      questions: [
-        "حق أي نبات أو محصول؟ (نخيل، خضار، أشجار فاكهة، ورد، نجيل...)",
-        "وش المشكلة أو الهدف؟ (اصفرار، ضعف نمو، تزهير وإثمار، تنشيط جذور) وتبيه مع الري ولا رش؟",
-      ],
-    };
-  }
-  if (/بذور|بذر|بذره|تقاوي/.test(t)) {
-    return {
-      summary: "حياك 🌱 عندنا بذور خضار ونجيل هجين أصلية، وش تبي بالضبط؟",
-      questions: [
-        "بذور وش؟ (طماطم، خيار، باذنجان، كوسة، بطيخ، خس، نجيل...)",
-        "الزراعة مكشوفة ولا بيوت محمية؟",
-      ],
-    };
-  }
-  if (/مبيد|مبيدات|علاج|دواء|رش/.test(t)) {
-    return {
-      summary: "أكيد أساعدك تختار المبيد المناسب، عطني تفاصيل بسيطة:",
-      questions: [
-        "وش الحشرة أو المشكلة اللي عندك؟ (وتقدر ترسل صورة)",
-        "في البيت ولا على نبات؟ وإذا نبات، وش نوعه؟",
-      ],
-    };
-  }
-  return null;
-}
 
 function isHumanHandoffStatus(status: unknown) {
   const value = String(status || "");
@@ -1025,6 +986,9 @@ async function readRequestBody(req: NextRequest) {
 
 // أمور التسجيل الرسمية خارج نطاق خدمة العملاء: اشتراطات، أرقام تسجيل، مختبرات محايدة، تفاويض، تعهدات، وثائق
 const DEEP_RE = /اشتراطات|اشراطات|شروط (ال)?تسجيل|متطلبات (ال)?تسجيل|تسجيل (ال)?(سماد|اسمده|مبيد|مبيدات|منتج|منتجات|شركه|مصنع)|(رقم|ارقام) (ال)?تسجيل|شهاده (ال)?تسجيل|مختبر(ات)? (محايد|معتمد)|تفويض|تفاويض|تعهد|تعهدات|شهاده (بيع حر|حره|التحليل)|free ?sale|\bcoa\b|\bmsds\b|registration/i;
+function normalizeDigits(v: string) {
+  return String(v || "").replace(/[٠-٩]/g, (d) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d))).replace(/[۰-۹]/g, (d) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d))).replace(/٫/g, ".");
+}
 function normalizeArabicLite(v: string) {
   return String(v || "").replace(/[إأآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
 }
@@ -1304,7 +1268,7 @@ export async function POST(req: NextRequest) {
     }
 
     const client = getOpenAIClient();
-    // تحديث كتالوج المتجر من سلة (كل ساعة) بالتوازي مع تحليل الصورة
+    // تحديث كتالوج المتجر من سلة بالتوازي مع تحليل الصورة
     const catalogReady = ensureCatalog();
 
     const visionAnalysis = imageDataUrl
@@ -1317,17 +1281,9 @@ export async function POST(req: NextRequest) {
       : null;
     await catalogReady;
 
-    // منتجات المتجر المذكورة بالاسم حتى لو بإملاء مختلف (اكوكيم/أكوكيم، حرف ناقص أو زائد)
-    const namedNos = Array.from(
-      new Set([...mentionedCatalogNos(message), ...findMentionedProducts(message).map((p) => catalogNumber(p.id))]),
-    ).filter(Boolean).slice(0, 3);
-    const namedProducts = namedNos.map((n) => getProductById(String(n))).filter(Boolean) as NonNullable<ReturnType<typeof getProductById>>[];
-    const namedHint = namedProducts.length
-      ? language === "ar"
-        ? `\n\nمهم جداً: العميل ذكر منتجاً موجوداً فعلاً في متجر جذرة (حتى لو كتب اسمه بإملاء مختلف أو بدون همزة): ${namedNos.map((n, i) => `رقم ${n} = ${namedProducts[i]?.name}`).join("، ")}. الكلمة اللي كتبها العميل تقصد هذا المنتج نفسه (وليست اسم آفة)، فاكتب اسم المنتج بالإملاء الصحيح كما في المتجر. هذا المنتج متوفر في المتجر؛ لا تقل أبداً إنه غير موجود أو غير متوفر. أجب عن سؤاله عنه مباشرة (استخدامه والآفات اللي يكافحها) وضعه أول product_suggestions برقمه.`
-        : `\n\nIMPORTANT: the customer named a product that IS in the Jothrah store (spelling may differ): ${namedNos.map((n, i) => `#${n} = ${namedProducts[i]?.name}`).join(", ")}. It is available; never say it is not available. Answer about it directly and put it first in product_suggestions.`
-      : "";
-
+    /* ───────── المعلومات اللي يحتاجها النموذج عشان يفكر ويرد بنفسه ─────────
+     * الكود هنا ما يكتب الرد: يجمع الحقائق (المنتجات، دليل المبيدات، معرفة الأسمدة، سياق المحادثة)
+     * ويعطيها للنموذج، وبعد الرد يتحقق إن المنتجات موجودة والأرقام من المراجع فقط. */
     const matchingText = [
       message,
       visionAnalysis?.detected_problem || "",
@@ -1337,107 +1293,15 @@ export async function POST(req: NextRequest) {
       .filter(Boolean)
       .join(" ");
 
-    const matchedCategories = matchCategories(
-      matchingText || message,
-      language,
-    ) as ChatCategory[];
-
-    const knowledgeHits = selectKnowledgeFiles(
-      matchingText || message,
-      matchedCategories,
-    );
-
-    const knowledgeContext = await buildKnowledgeContext(
-      knowledgeHits,
-      language,
-    );
+    const matchedCategories = matchCategories(matchingText || message, language) as ChatCategory[];
+    const knowledgeHits = selectKnowledgeFiles(matchingText || message, matchedCategories);
+    const knowledgeContext = await buildKnowledgeContext(knowledgeHits, language);
 
     const forceWhatsappByText = needsWhatsapp(message);
     const forceWhatsappByVision = shouldForceWhatsappFromVision(visionAnalysis);
     const forceWhatsapp = forceWhatsappByText || forceWhatsappByVision;
-
-    const visionContext = buildVisionContext(
-      imageDataUrl,
-      visionAnalysis,
-      language,
-    );
-
-    const analysisSource = imageDataUrl
-      ? message
-        ? "image_and_text"
-        : "image"
-      : "text";
-
-    const userPrompt =
-      language === "ar"
-        ? `
-رسالة العميل:
-${message || "لم يكتب العميل رسالة، أرسل صورة فقط."}
-
-مصدر التحليل:
-${analysisSource}
-
-نتيجة تحليل الصورة الأولية:
-${visionContext}
-
-التصنيفات المطابقة من المتجر:
-${JSON.stringify(matchedCategories, null, 2)}
-
-ملفات المعرفة المطابقة:
-${JSON.stringify(
-  knowledgeHits.map((hit) => ({
-    id: hit.id,
-    file: hit.file,
-    score: hit.score,
-  })),
-  null,
-  2,
-)}
-
-سياق المعرفة:
-${knowledgeContext}
-
-هل يجب التحويل إلى واتساب؟
-${forceWhatsapp}
-
-أجب للعميل بصيغة مختصرة ومفيدة داخل شات متجر إلكتروني، وبأسلوب ودود تفاعلي، واختم بسؤال متابعة قصير يساعدك تفهم حالته أكثر.
-مهم جداً: اكتب كل النصوص بنفس لغة رسالة العميل أعلاه.
-مهم: إذا كانت المشكلة أو الطلب له منتج مناسب في كتالوج جذرة فرشّح 1 إلى 4 منتجات في product_suggestions بالمعرّف، ولا تكتفي بذكر التصنيف.
-`
-        : `
-Customer message:
-${message || "The customer did not write a message and only sent an image."}
-
-Analysis source:
-${analysisSource}
-
-Initial image analysis:
-${visionContext}
-
-Matched store categories:
-${JSON.stringify(matchedCategories, null, 2)}
-
-Matched knowledge files:
-${JSON.stringify(
-  knowledgeHits.map((hit) => ({
-    id: hit.id,
-    file: hit.file,
-    score: hit.score,
-  })),
-  null,
-  2,
-)}
-
-Knowledge context:
-${knowledgeContext}
-
-Should WhatsApp escalation be enabled?
-${forceWhatsapp}
-
-Reply in a short, friendly, interactive ecommerce chat style and end with one short follow-up question.
-VERY IMPORTANT: write summary, advice, questions and product reasons in the exact same language as the customer message above (German message → German reply, Urdu → Urdu, English → English).
-IMPORTANT: if a fitting product exists in the Jothrah catalog, put 1–4 of them in product_suggestions by their catalog line number instead of only naming a category.
-`;
+    const visionContext = buildVisionContext(imageDataUrl, visionAnalysis, language);
+    const analysisSource = imageDataUrl ? (message ? "image_and_text" : "image") : "text";
 
     const { data: historyRowsRaw } = await historyPromise;
     mark("history");
@@ -1445,28 +1309,35 @@ IMPORTANT: if a fitting product exists in the Jothrah catalog, put 1–4 of them
     // الاستعلام قد يرجع رسالة العميل الحالية (لو انحفظت قبله) — نشيلها حتى لا تتكرر
     if (historyRows[0] && historyRows[0].sender_type === "customer" && String(historyRows[0].message).trim() === String(message).trim()) historyRows.shift();
     else if (historyRows.length > 10) historyRows.pop();
-
     const historyText = historyRows
       .reverse()
       .map((row: any) =>
-        `${row.sender_type === "customer" ? "العميل" : row.sender_type === "human" ? "مختص جذرة" : "المساعد"}: ${String(row.message).slice(0, 400)}`,
+        `${row.sender_type === "customer" ? "العميل" : row.sender_type === "human" ? "مهندس جذرة" : "المساعد"}: ${String(row.message).slice(0, 500)}`,
       )
       .join("\n");
 
-    // المراجع الموسعة: دليل المبيدات السعودي 1446 + القوائم المقيدة/المحظورة + معرفة الأسمدة ومتطلبات تسجيلها
+    // دليل المبيدات: نبحث بالسؤال الحالي + آخر كلام العميل (لو قال "وعلى الخيار؟" نفهم إنه يكمل نفس الآفة)
+    const lastCustomerLines = historyRows.filter((r: any) => r.sender_type === "customer").slice(-2).map((r: any) => String(r.message)).join(" ");
     const guideQuery = `${message} ${visionAnalysis?.pest_or_disease || ""} ${visionAnalysis?.crop ? `على ${visionAnalysis.crop}` : ""} ${visionAnalysis?.detected_problem || ""} ${(visionAnalysis?.possible_category_terms || []).join(" ")}`;
-    const guideText = formatGuideEntries(searchGuide(guideQuery, 4), message);
+    const guideText = formatGuideEntries(searchGuide(guideQuery, 5), message) || (lastCustomerLines ? formatGuideEntries(searchGuide(`${lastCustomerLines} ${message}`, 4), `${lastCustomerLines} ${message}`) : "");
     const legalText = listsContext(message);
-    // اشتراطات التسجيل والوثائق الرسمية ليست من خدمة العميل — لا تُضاف للبوت
     const fertText = fertilizerKnowledgeContext(message);
     const rateHint = fertilizerRateHint(message);
-    const fertRegText = "";
+    // اقتراحات محسوبة من الدليل (قد تكون مطابقة أو لا) — النموذج يقرر يستخدمها أو لا حسب السؤال
+    const guideReco = language !== "en" ? recommendFromGuide(message) : null;
+    const namedRate = language !== "en" ? namedProductRate(message) : null;
+    const computedHints = [
+      guideReco ? `- توصية محسوبة من الدليل (استخدمها فقط إذا تطابق سؤال العميل فعلاً): ${guideReco.summary} ${guideReco.advice.join(" / ")} [أرقام المنتجات: ${guideReco.catalogNos.join("، ") || "لا يوجد في المتجر"}]` : "",
+      namedRate ? `- معدل المنتج اللي سأل عنه (من صفحة الدليل المطابقة للمنتج): ${namedRate.summary} ${namedRate.advice.join(" / ")}` : "",
+    ].filter(Boolean).join("\n");
+
     const referenceBlock = [
-      guideText ? `من دليل المبيدات الزراعية في المملكة العربية السعودية (1446هـ) — مواد فعالة مسجلة مطابقة للسؤال:\n${guideText}` : "",
-      legalText ? `من دليل المبيدات 1446 — المبيدات المقيدة والمحظورة:\n${legalText}` : "",
-      rateHint ? `المعدل المعتمد لهذا السؤال (استخدم هذه الأرقام حرفياً، صلب = كجم، سائل = لتر):\n${rateHint}` : "",
+      guideText ? `دليل المبيدات الزراعية المسجلة في المملكة (الصفوف المطابقة للسؤال؛ 🛒 = له منتج في المتجر، ✅ = نفس المنتج المذكور):\n${guideText}` : "",
+      computedHints ? `حسابات جاهزة من الدليل:\n${computedHints}` : "",
+      legalText ? `المبيدات المقيدة والمحظورة:\n${legalText}` : "",
+      rateHint ? `معدل السماد المعتمد لهذا السؤال (انقل الأرقام حرفياً):\n${rateHint}` : "",
       fertText ? `معرفة جذرة في الأسمدة (معدلات استرشادية):\n${fertText}` : "",
-      fertRegText ? `متطلبات تسجيل الأسمدة ومحسنات التربة في المملكة (منصة نما / الشركة الوطنية للخدمات الزراعية):\n${fertRegText}` : "",
+      knowledgeContext ? `ملفات معرفة جذرة المطابقة:\n${knowledgeContext}` : "",
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -1474,304 +1345,203 @@ IMPORTANT: if a fitting product exists in the Jothrah catalog, put 1–4 of them
     const completionParams: OpenAI.Chat.Completions.ChatCompletionCreateParamsNonStreaming = {
       model: getModel(),
       messages: [
-        {
-          role: "system",
-          content: jothrahSystemPrompt,
-        },
+        { role: "system", content: jothrahSystemPrompt },
         {
           role: "system",
           content: `
-Jothrah product catalog (every product currently available in the store).
-Format per line: number|[product type]|name|active ingredient (names include size and target pests). Use the line number as the product id.
-Only suggest products whose [type] matches the need: fertilizer question → [سماد] only; pest → the matching مبيد type; never suggest [بذور] unless the customer asks for seeds.
-${buildCatalogIndex()}
-
-Product rules:
-- product_suggestions[].id must be the line number of the product in this catalog (e.g. "57"), and the product name must truly match the need.
-- Suggest 1 to 4 products that truly fit the customer's need (pest, crop, seed type, fertilizer need). If the customer names a product type that exists (e.g. eggplant / aubergine / باذنجان seeds), suggest those products.
-- If nothing in the catalog fits, return an empty array and say so honestly — never invent products.
-- Each reason: one short line in the customer's language explaining why it fits.
-- Do not write product URLs or prices in the summary; the store shows product cards automatically.
+كتالوج متجر جذرة (كل المنتجات المتوفرة الآن):
+الصيغة: الرقم|[النوع]|الاسم|المادة الفعالة|يكافح/يستخدم لـ
+استخدم الرقم كمعرّف المنتج في product_suggestions.
+${buildCatalogIndex(true)}
 `,
         },
         {
           role: "system",
           content: `
-Important Jothrah response rules:
-- The image analysis, if available, was performed first.
-- Use the image analysis result, the customer text, matched categories, and knowledge context.
-- Do not claim certainty from an unclear image.
-- If confidence is low, image is unclear, or the case needs direct diagnosis, set whatsapp_needed to true.
-- Do not invent pesticide dosage, dilution, mixing ratios, or safety claims.
-- Only recommend products from the provided catalog, by catalog line number.
-- product_suggestions may be an empty array.
-- Keep advice to maximum 3 items.
-- Keep questions to maximum 2 items.
-- Return only valid JSON matching the schema.
-- SPEED: be brief. summary max 35 words, each advice max 12 words, each product reason max 8 words, categories may be [] when products are suggested.
-`,
-        },
-        {
-          role: "system",
-          content: `
-Order / shipping / payment questions:
-- You cannot see orders. Never tell the customer to "contact customer service via the order number".
-- Instead say briefly: they can type their order number here (the chat shows their order details automatically when logged in), or tap the "تواصل مع خدمة العملاء" button below to reach the Jothrah team inside this chat.
+مراجع موثوقة لهذا السؤال (مصدر الحقيقة للمعدلات وفترات التحريم):
+${referenceBlock || "(لا توجد مراجع مطابقة لهذا السؤال)"}
 
-Language rule (overrides earlier language rules):
-- Write summary, advice, questions and reasons in the SAME language as the customer's latest message, whatever it is (Arabic, English, German, Urdu, Hindi, ...).
-- The "language" field must be "ar" only when replying in Arabic, otherwise "en".
-- Arabic replies use clear Saudi-friendly Modern Standard Arabic.
-- Be warm and human, start directly with the answer (no "As an AI").
-
-Official references (use them as the source of truth when relevant):
-${referenceBlock || "(none for this question)"}
-
-Reference rules:
-- Never mention the source of the references to the customer: do not write "دليل المبيدات" or "حسب الدليل" or "حسب الوزارة" or any similar phrase. State the information directly as fact.
-- If the references contain a line starting with "الحكم الصحيح", state that verdict exactly (restricted is NOT banned). Otherwise, if the customer asks whether an active ingredient is banned or restricted and you cannot find it in the lists, say it is not listed as banned/restricted in the guide.
-- When registered uses from the guide match the customer's crop and pest, name 1-3 of those active ingredients in the advice.
-- If you suggest products, any active ingredient you name in the advice must be the active ingredient of one of the suggested products (or from the guide for that exact crop and pest). Never suggest a fungicide for insects or an insecticide for a fungal disease, and never a public-health product for a crop.
-- Never recommend a banned active ingredient. For restricted ones, say they are used only with approval/supervision of the competent authority.
-- Prefer recommending store products whose active ingredient is registered for the customer's crop and pest in the guide.
-- Usage questions (how/when to use, registered crops and pests, mixing, fertilizer guidance rates) are allowed, but give numbers ONLY if they appear in the provided references or product data; never invent or convert a rate.
-- Pesticide rates and pre-harvest intervals: when the guide references list a row for the customer's crop and pest, give the rate (المعدل) and the pre-harvest interval (فترة التحريم) exactly as written (without naming any source), and add that the product label is the final reference. If the customer named a store product, use ONLY an entry marked ✅ for that product; if none is marked ✅ (or it is marked ⚠️), say the rate of that exact product is on its label and do not quote another concentration's rate. If the crop is not in the listed rows, say it is not registered for that crop. If the customer asks per liter (لكل لتر) and the rate is per 100 or 1000 liters, also give the per-liter amount (divide carefully: 50-80 جم/100 لتر = 0.5-0.8 جم/لتر). If the customer did not mention the crop and the rate differs by crop, ask which crop. If the crop is unknown and the pre-harvest interval differs between crop rows, list each crop group's interval briefly (e.g. "الخضروات 3 أيام، أشجار الفاكهة 14 يوم") instead of one number.
-- Recommendation format (apply to every question like "عندي <آفة/مرض> على <محصول> وش أستخدم"، when the customer does NOT name a product): choose a guide entry marked 🛒 whose listed row contains the customer's crop and pest/disease (prefer the first such entry). Write the summary exactly in this shape: "لـ<الآفة> على <المحصول> تقدر تستخدم <المادة الفعالة بالعربي> <التركيز>% (<الاسم التجاري للمنتج>)." Then advice lines, in order: "المعدل: <rate as written>"، "فترة التحريم: <PHI as written> قبل الحصاد" (if the row has an application note instead of a PHI, write that note as written)، "الالتزام بملصق المنتج.". Put that product first in product_suggestions using its catalog number. If another 🛒 entry with a DIFFERENT active ingredient also has a row for the same crop and pest, add one more advice line: "بديل: <المادة بالعربي> <التركيز>% (<المنتج>) — المعدل <rate>، فترة التحريم <PHI>" and suggest that product second. If no 🛒 entry has a row for that crop and pest, use the same format with the active ingredient from a matching row (no product name) and say it is not available in the store right now. Never write generic advice like "استخدم مبيد حشري مناسب".
-- When giving fertilizer guidance rates, pick the row of the correct crop category exactly: vegetables (خضار) = tomato, cucumber, pepper, eggplant, squash/zucchini, potato, onion, garlic, cabbage, lettuce, melon, watermelon, strawberry; fruit (فاكهة) = palms/dates, citrus, grapes, mango, fig, pomegranate, olive, apple; field crops (حقلية) = wheat, barley, corn, alfalfa/forage; greenhouse (بيوت محمية) when the customer says greenhouse. If irrigation vs foliar or field vs greenhouse is not stated, state which case your number is for. Always end with: "المعدلات استرشادية وتختلف حسب تحليل التربة والمياه ومرحلة النمو، والالتزام بملصق المنتج أولاً."
-- Registration matters are OUT OF SCOPE for customers: registration requirements/conditions for fertilizers or pesticides, registration numbers, neutral/accredited labs, authorization letters, pledges/undertakings, official documents (MSDS, COA, free-sale certificates). Do not answer them.
-
-Previous messages in this conversation (oldest first), use them for context:
-${historyText || "(none)"}
+المحادثة السابقة (الأقدم أولاً) — افهم السؤال الحالي في سياقها:
+${historyText || "(بداية المحادثة)"}
 `,
         },
         {
           role: "user",
-          content: userPrompt + namedHint,
+          content: `
+رسالة العميل الحالية:
+${message || (language === "ar" ? "أرسل صورة فقط." : "Image only.")}
+
+تحليل الصورة (إن وجدت):
+${visionContext}
+
+صفحة المتجر اللي يتصفحها العميل: ${pageUrl || "غير معروفة"}
+تحتاج الحالة تحويل لمهندس؟ ${forceWhatsapp ? "نعم" : "لا"}
+`,
         },
       ],
       response_format: {
         type: "json_schema",
         json_schema: responseSchema,
       },
-      max_completion_tokens: 650,
-      temperature: 0.2,
+      max_completion_tokens: 1100,
+      temperature: 0.3,
     };
 
     const finalize = async (raw: string) => {
-    const data = JSON.parse(raw || "{}");
-    let productCards = hydrateProductSuggestions(data.product_suggestions, 4, message, historyText.slice(-300));
-    data.product_suggestions = productCards.map((card) => ({
-      id: card.id,
-      name: card.name,
-      url: card.url,
-      reason: card.reason,
-    }));
-    data.products = productCards;
-    if (DEEP_RE.test(normalizeArabicLite(message))) {
-      data.summary = language !== "en"
-        ? "عذراً، أمور التسجيل والوثائق الرسمية خارج نطاق خدمة متجر جذرة."
-        : "Sorry, registration matters and official documents are outside Jothrah store support.";
-      data.advice = [language !== "en" ? "نقدر نساعدك في تشخيص مشكلتك واختيار المنتج المناسب لها." : "We can help you diagnose your problem and choose the right product."];
-      data.questions = [];
-      data.product_suggestions = [];
-      data.products = [];
-      data.whatsapp_needed = false;
-    }
-    // توصية ثابتة الصيغة: "لـ<الآفة> على <المحصول> تقدر تستخدم <المادة> (<المنتج>)" + المعدل + فترة التحريم
-    let reco = language !== "en" && !DEEP_RE.test(normalizeArabicLite(message)) ? recommendFromGuide(message) : null;
-    // صورة: نبني التوصية من تشخيص الصورة (الآفة + المحصول) إذا الثقة ليست منخفضة
-    const vPest = String(visionAnalysis?.pest_or_disease || "").trim();
-    const vCrop = String(visionAnalysis?.crop || "").trim();
-    const vCropOk = Boolean(vCrop) && !/نبات|متنوع|غير|مختلف|اشجار|أشجار|شجر/.test(vCrop);
-    if (!reco && language !== "en" && visionAnalysis && vPest && !mentionedCatalogNos(message).length) {
-      const where = vCropOk ? ` على ${vCrop}` : "";
-      // ثقة عالية + محصول محدد → توصية بالمادة والمعدل مع تنبيه أن التشخيص مبدئي
-      const fromImage = visionAnalysis.confidence === "high" && visionAnalysis.image_clarity !== "unclear" && vCropOk ? recommendFromGuide(`عندي ${vPest}${where}`) : null;
-      if (fromImage) {
-        reco = {
-          ...fromImage,
-          summary: `التشخيص المبدئي من الصورة: ${vPest}${where}. ${fromImage.summary}`,
-          advice: [...fromImage.advice, "التشخيص من الصورة مبدئي؛ إذا الأعراض مختلفة اكتب لنا وصفها أو تواصل مع مهندس زراعي."],
-        };
-      } else if (visionAnalysis.confidence !== "low") {
-        // تشخيص غير مؤكد: نعرضه ونطلب التأكيد بدل ما نرشح مبيد على تخمين
-        data.summary = `التشخيص المبدئي من الصورة: ${vPest}${where} (غير مؤكد).`;
-        data.advice = [
-          `إذا تأكدت، اكتب لي مثلاً: «عندي ${vPest}${where || " على <اسم المحصول>"}» وأعطيك المادة المناسبة ومعدلها.`,
-          "أو أرسل صورة أقرب وأوضح للورقة من الجهتين.",
-        ];
-        data.questions = vCropOk ? [] : ["وش نوع النبات أو المحصول؟"];
-        productCards = [];
-        data.product_suggestions = [];
-        data.products = [];
-        reco = { summary: data.summary, advice: data.advice, catalogNos: [], questions: data.questions } as typeof reco & { questions: string[] };
+      const data = JSON.parse(raw || "{}");
+      if (!Array.isArray(data.advice)) data.advice = [];
+      if (!Array.isArray(data.questions)) data.questions = [];
+
+      // ── تحقق 1: المنتجات لازم تكون موجودة فعلاً في الكتالوج ──
+      const seen = new Set<string>();
+      const productCards: ProductCard[] = [];
+      for (const s of Array.isArray(data.product_suggestions) ? data.product_suggestions : []) {
+        const p = getProductById(s?.id);
+        if (!p || seen.has(p.id)) continue;
+        seen.add(p.id);
+        productCards.push({ id: p.id, name: p.name, url: p.url, image: p.image, size: p.size, active: activeOf(p), reason: String(s?.reason || "").slice(0, 160) });
+        if (productCards.length >= 4) break;
       }
-    }
-    // سؤال معدل/تحريم لمنتج مذكور بالاسم: الرد من صفحة الدليل المطابقة للمنتج مباشرة
-    if (!reco && language !== "en" && !DEEP_RE.test(normalizeArabicLite(message))) {
-      const nr = namedProductRate(message);
-      if (nr) {
-        data.summary = nr.summary;
-        data.advice = nr.advice;
-        data.questions = nr.askCrop ? ["على أي محصول تبي تستخدمه؟"] : [];
-        reco = { ...nr, questions: data.questions } as typeof reco & { questions: string[] };
-        const recoCards = hydrateProductSuggestions(nr.catalogNos.map((n) => ({ id: String(n), reason: "" })), 1, "", "");
-        const t = recoCards[0] ? getProductById(recoCards[0].id) : null;
-        productCards = [...recoCards, ...productCards.filter((c) => { const p = getProductById(c.id); return c.id !== recoCards[0]?.id && c.name !== recoCards[0]?.name && p && t && productType(p) === productType(t); })].slice(0, 4);
-        data.product_suggestions = productCards.map((card) => ({ id: card.id, name: card.name, url: card.url, reason: card.reason }));
-        data.products = productCards;
+
+      // ── تحقق 2: أمور التسجيل خارج نطاق خدمة العملاء ──
+      const deep = DEEP_RE.test(normalizeArabicLite(message));
+      if (deep) {
+        data.summary = language !== "en"
+          ? "عذراً، أمور التسجيل والوثائق الرسمية خارج نطاق خدمة متجر جذرة."
+          : "Sorry, registration matters and official documents are outside Jothrah store support.";
+        data.advice = [language !== "en" ? "نقدر نساعدك في تشخيص مشكلتك واختيار المنتج المناسب لها." : "We can help you diagnose your problem and choose the right product."];
+        data.questions = [];
+        productCards.length = 0;
+        data.whatsapp_needed = false;
       }
-    }
-    // منتج مذكور بالاسم (بوستاك...): بطاقته أولاً، والبقية من نفس نوعه فقط (لا مبيد صحة عامة مع مبيد فطري)
-    if (!reco) {
-      const named = namedNos;
-      if (named.length) {
-        const namedCards = hydrateProductSuggestions(named.map((n) => ({ id: String(n), reason: "" })), named.length, "", "");
-        const types = new Set(namedCards.map((c) => { const p = getProductById(c.id); return p ? productType(p) : ""; }));
-        const ids = new Set(namedCards.map((c) => c.id));
-        productCards = [
-          ...namedCards,
-          ...productCards.filter((c) => { const p = getProductById(c.id); return !ids.has(c.id) && p && types.has(productType(p)); }),
-        ].slice(0, 4);
-        data.product_suggestions = productCards.map((card) => ({ id: card.id, name: card.name, url: card.url, reason: card.reason }));
-        data.products = productCards;
+
+      // ── تحقق 3: أي معدل أو جرعة بالأرقام لازم يكون موجود في المراجع أو بيانات المنتج — غير كذا نشيله ──
+      const refHay = normalizeDigits([referenceBlock, ...productCards.map((c) => { const p = getProductById(c.id); return p ? `${p.name} ${p.summary}` : ""; })].join(" "));
+      const DOSE_RE = /(\d+(?:[.,]\d+)?)\s*(?:-|–|إلى|الى)?\s*(\d+(?:[.,]\d+)?)?\s*(?:مل|ملل|سم3|سم٣|جم|جرام|غرام|كجم|كيلو|لتر|ml|g|kg|l)\b/gi;
+      const unsupported = (text: string) => {
+        const t = normalizeDigits(text);
+        for (const m of t.matchAll(DOSE_RE)) {
+          for (const n of [m[1], m[2]].filter(Boolean)) {
+            if (!new RegExp(`(^|[^\\d.])${n!.replace(".", "\\.")}([^\\d]|$)`).test(refHay)) return true;
+          }
+        }
+        return false;
+      };
+      const labelLine = language !== "en" ? "المعدل الدقيق حسب ملصق المنتج." : "Follow the product label for the exact rate.";
+      let removedDose = false;
+      data.advice = data.advice.filter((a: unknown) => {
+        const bad = unsupported(String(a || ""));
+        if (bad) removedDose = true;
+        return !bad;
+      });
+      if (typeof data.summary === "string" && unsupported(data.summary)) {
+        data.summary = data.summary.split(/(?<=[.!؟?])\s+/).filter((s: string) => !unsupported(s)).join(" ") || (language !== "en" ? "خلني أوضح لك:" : "Here is what I can tell you:");
+        removedDose = true;
       }
-    }
-    if (reco) {
-      const recoCards = reco.catalogNos.length ? hydrateProductSuggestions(reco.catalogNos.map((n) => ({ id: String(n), reason: "" })), reco.catalogNos.length, "", "") : [];
-      const recoIds = new Set(recoCards.map((c) => c.id));
-      productCards = [...recoCards, ...(recoCards.length ? productCards.filter((c) => !recoIds.has(c.id)) : [])].slice(0, 4);
-      data.summary = reco.summary;
-      data.advice = reco.advice;
-      data.questions = (reco as { questions?: string[] }).questions || [];
+      if (removedDose && !data.advice.some((a: unknown) => /ملصق|label/i.test(String(a)))) data.advice.push(labelLine);
+
+      // ── لا نذكر مصدر المعلومة للعميل (دليل المبيدات / الوزارة) ──
+      const stripSource = (t: string) => t
+        .replace(/\s*[(（]?\s*(?:و?(?:حسب|بحسب|وفق|وفقا|وفقاً|طبقا|طبقاً|استنادا|استناداً|بناء|بناءً)\s*(?:ل|لما|إلى|الى|على|ما)?\s*(?:ورد|جاء|هو مذكور|مذكور)?\s*(?:في)?\s*)(?:ال)?دليل(?:\s+(?:المبيدات|الزراعية|الزراعي|في|المملكة|العربية|السعودية|الرسمي|الوزارة|\d{4}هـ?|[(]?1446هـ?[)]?))*\s*[)）]?/g, "")
+        .replace(/\s*(?:و?(?:حسب|بحسب|وفق|وفقاً|وفقا))\s*(?:تعليمات\s*|توصيات\s*)?(?:ال)?وزار(?:ة|ه)(?:\s+(?:البيئة|والمياه|والزراعة))*/g, "")
+        .replace(/\s+(?:في|من|ب)\s*(?:ال)?دليل(?:\s+(?:المبيدات|الزراعية|الزراعي|المملكة|العربية|السعودية))*/g, "")
+        .replace(/\s+([.،,])/g, "$1");
+      const clean = (v: unknown) => stripSource(String(v || "")).replace(/[",\s]+$/g, "").replace(/\s{2,}/g, " ").trim();
+      if (typeof data.summary === "string") data.summary = clean(data.summary);
+      data.advice = data.advice.map(clean).filter(Boolean).slice(0, 5);
+      data.questions = data.questions.map(clean).filter(Boolean).slice(0, 2);
+
+      // ── سؤال "لكل لتر": نحسب المعادل من المعدل المكتوب (جم أو مل لكل 100/1000 لتر) ──
+      if (language !== "en" && /لكل لتر|للتر|باللتر|في اللتر|اللتر الواحد|لتر واحد/.test(message)) {
+        const all = [data.summary, ...data.advice].join(" ");
+        const m = /(\d+(?:\.\d+)?)\s*(?:-|–|إلى|الى)?\s*(\d+(?:\.\d+)?)?\s*(جم|جرام|غرام|كجم|كيلو|مل|ملل|سم3|لتر)\s*(?:\/|لكل|ل)\s*(100|1000)\s*لتر/.exec(all);
+        if (m && !/لكل لتر ماء|\/\s*لتر ماء(?!\S)/.test(data.advice.join(" "))) {
+          const div = Number(m[4]);
+          const big = /^(لتر|كجم|كيلو)$/.test(m[3]);
+          const f = (v: string) => String(Math.round(((Number(v) * (big ? 1000 : 1)) / div) * 1000) / 1000);
+          const unit = /مل|ملل|سم3|لتر/.test(m[3]) ? "مل" : "جم";
+          data.advice.splice(1, 0, `يعادل: ${f(m[1])}${m[2] ? `-${f(m[2])}` : ""} ${unit} لكل لتر ماء`);
+        }
+      }
+
       data.product_suggestions = productCards.map((card) => ({ id: card.id, name: card.name, url: card.url, reason: card.reason }));
       data.products = productCards;
-    }
-    // شبكة أمان: لو النموذج قال «غير موجود» لمنتج متوفر فعلاً في المتجر
-    if (namedProducts.length && !reco) {
-      const NOT_AVAIL = /لا يوجد|لا تتوفر|لا يتوفر|غير متوفر|غير موجود|ليس لدينا|ما عندنا|not available|don't have|do not have/i;
-      if (NOT_AVAIL.test(String(data.summary || ""))) {
-        data.summary = language === "ar"
-          ? `${namedProducts[0].name} متوفر في متجر جذرة، تقدر تطلبه من البطاقة تحت.`
-          : `${namedProducts[0].name} is available in the Jothrah store — you can order it from the card below.`;
-      }
-      if (Array.isArray(data.advice)) data.advice = data.advice.filter((a: unknown) => !NOT_AVAIL.test(String(a || "")));
-    }
-    // طلب عام بدون تفاصيل (أبغى سماد مناسب / أبحث عن بذور / أبي مبيد): نسأل العميل بدل ما نرشح عشوائي
-    const vague = !reco && !namedProducts.length && !imageDataUrl && language !== "en" ? vagueNeed(message) : null;
-    if (vague) {
-      data.summary = vague.summary;
-      data.advice = [];
-      data.questions = vague.questions;
-      data.categories = [];
-      productCards = [];
-      data.product_suggestions = [];
-      data.products = [];
-      data.whatsapp_needed = false;
-    }
-    // شبكة أمان: رد عام بلا مادة ولا منتج مطابق ("استخدم مبيد حشري مناسب") ← نحوله للمختص بدل الكلام الفاضي
-    const GENERIC_ADVICE_RE = /مبيد\s*(?:حشري|فطري|زراعي)?\s*(?:مناسب|فعال|فعّال)|منتج\s*مناسب|سماد\s*مناسب/;
-    if (!vague && !reco && language !== "en" && !productCards.length && GENERIC_ADVICE_RE.test([data.summary, ...(Array.isArray(data.advice) ? data.advice : [])].join(" "))) {
-      data.summary = "هذي الحالة تحتاج مهندس يحدد لك العلاج المناسب بدقة.";
-      data.advice = ["اضغط «تواصل مع مختص» ويرد عليك مهندس جذرة داخل الدردشة."];
-      data.questions = [];
-      data.whatsapp_needed = true;
-    }
-    // لا نذكر مصدر المعلومة للعميل (دليل المبيدات / الوزارة)
-    const stripSource = (t: string) => t
-      .replace(/\s*[(（]?\s*(?:و?(?:حسب|بحسب|وفق|وفقا|وفقاً|طبقا|طبقاً|استنادا|استناداً|بناء|بناءً)\s*(?:ل|لما|إلى|الى|على|ما)?\s*(?:ورد|جاء|هو مذكور|مذكور)?\s*(?:في)?\s*)(?:ال)?دليل(?:\s+(?:المبيدات|الزراعية|الزراعي|في|المملكة|العربية|السعودية|الرسمي|الوزارة|\d{4}هـ?|[(]?1446هـ?[)]?))*\s*[)）]?/g, "")
-      .replace(/\s*(?:و?(?:حسب|بحسب|وفق|وفقاً|وفقا))\s*(?:تعليمات\s*|توصيات\s*)?(?:ال)?وزار(?:ة|ه)(?:\s+(?:البيئة|والمياه|والزراعة))*/g, "")
-      .replace(/\s+(?:في|من|ب)\s*(?:ال)?دليل(?:\s+(?:المبيدات|الزراعية|الزراعي|المملكة|العربية|السعودية))*/g, "")
-      .replace(/\s+([.،,])/g, "$1");
-    const clean = (v: unknown) => stripSource(String(v || "")).replace(/[",\s]+$/g, "").replace(/\s{2,}/g, " ").trim();
-    if (typeof data.summary === "string") data.summary = clean(data.summary);
-    if (Array.isArray(data.advice)) data.advice = data.advice.map(clean).filter(Boolean);
-    // سؤال "لكل لتر": نحسب المعادل من المعدل المكتوب (جم أو مل لكل 100/1000 لتر)
-    if (language !== "en" && /لكل لتر|للتر|باللتر|في اللتر|اللتر الواحد|لتر واحد/.test(message) && Array.isArray(data.advice)) {
-      const all = [data.summary, ...data.advice].join(" ");
-      const m = /(\d+(?:\.\d+)?)\s*(?:-|–|إلى|الى)?\s*(\d+(?:\.\d+)?)?\s*(جم|جرام|غرام|كجم|كيلو|مل|ملل|سم3|لتر)\s*(?:\/|لكل|ل)\s*(100|1000)\s*لتر/.exec(all);
-      if (m && !/لكل لتر ماء|\/\s*لتر ماء(?!\S)/.test(data.advice.join(" "))) {
-        const div = Number(m[4]);
-        const big = /^(لتر|كجم|كيلو)$/.test(m[3]); // لتر/كجم ← مل/جم لكل لتر
-        const f = (v: string) => String(Math.round(((Number(v) * (big ? 1000 : 1)) / div) * 1000) / 1000);
-        const unit = /مل|ملل|سم3|لتر/.test(m[3]) ? "مل" : "جم";
-        data.advice.splice(1, 0, `يعادل: ${f(m[1])}${m[2] ? `-${f(m[2])}` : ""} ${unit} لكل لتر ماء`);
-      }
-    }
-    if (!reco) data.advice = alignAdviceWithProducts(data.advice, productCards, data.language === "en" ? "en" : "ar");
-    await saveChatMessage({
-      conversationId: conversation.id,
-      senderType: "ai",
-      message: data.summary || "",
-      aiDetectedProblem: data.detected_problem || null,
-      aiConfidence: data.confidence || null,
-      aiWhatsappNeeded: Boolean(data.whatsapp_needed || forceWhatsapp),
-      metadata: {
-        fullResponse: data,
-        categories: data.categories || matchedCategories,
-        productSuggestions: data.product_suggestions || [],
-        products: productCards,
-        analysisSource,
-      },
-    });
 
-    after(() => saveChatEvent({
-      conversationId: conversation.id,
-      visitorId: safeVisitorId,
-      eventName: "ai_response_created",
-      eventData: {
-        whatsappNeeded: Boolean(data.whatsapp_needed || forceWhatsapp),
-        detectedProblem: data.detected_problem || "",
-        confidence: data.confidence || "",
-        analysisSource,
-      },
-    }).catch(() => {}));
+      await saveChatMessage({
+        conversationId: conversation.id,
+        senderType: "ai",
+        message: data.summary || "",
+        aiDetectedProblem: data.detected_problem || null,
+        aiConfidence: data.confidence || null,
+        aiWhatsappNeeded: Boolean(data.whatsapp_needed || forceWhatsapp),
+        metadata: {
+          fullResponse: data,
+          categories: data.categories || matchedCategories,
+          productSuggestions: data.product_suggestions || [],
+          products: productCards,
+          analysisSource,
+          model: data.__model || "",
+        },
+      });
 
-    const fallbackWhatsappMessage =
-      language === "ar"
-        ? `السلام عليكم، أحتاج مساعدة في تشخيص المشكلة. ${
-            message ? `الرسالة: ${message}` : "أرسلت صورة فقط."
-          }`
-        : `Hello, I need help diagnosing the issue. ${
-            message ? `Message: ${message}` : "I sent an image only."
-          }`;
+      after(() => saveChatEvent({
+        conversationId: conversation.id,
+        visitorId: safeVisitorId,
+        eventName: "ai_response_created",
+        eventData: {
+          whatsappNeeded: Boolean(data.whatsapp_needed || forceWhatsapp),
+          detectedProblem: data.detected_problem || "",
+          confidence: data.confidence || "",
+          analysisSource,
+          model: data.__model || "",
+        },
+      }).catch(() => {}));
 
-    const whatsappMessage =
-      data.whatsapp_message && String(data.whatsapp_message).trim()
-        ? data.whatsapp_message
-        : fallbackWhatsappMessage;
+      const fallbackWhatsappMessage =
+        language === "ar"
+          ? `السلام عليكم، أحتاج مساعدة في تشخيص المشكلة. ${message ? `الرسالة: ${message}` : "أرسلت صورة فقط."}`
+          : `Hello, I need help diagnosing the issue. ${message ? `Message: ${message}` : "I sent an image only."}`;
+      const whatsappMessage = data.whatsapp_message && String(data.whatsapp_message).trim() ? data.whatsapp_message : fallbackWhatsappMessage;
 
-    mark("saved");
-    return {
+      mark("saved");
+      delete data.__model;
+      return {
         ...data,
         conversation_id: conversation.id,
         visitor_id: safeVisitorId,
         customer_name: customerName || conversation.customer_name || "",
         language,
         analysis_source: data.analysis_source || analysisSource,
-        categories:
-          Array.isArray(data.categories) && data.categories.length
-            ? data.categories
-            : matchedCategories,
-        whatsapp_needed: DEEP_RE.test(normalizeArabicLite(message)) ? false : Boolean(data.whatsapp_needed || forceWhatsapp),
+        categories: Array.isArray(data.categories) && data.categories.length ? data.categories : matchedCategories,
+        whatsapp_needed: deep ? false : Boolean(data.whatsapp_needed || forceWhatsapp),
         whatsapp_url: buildWhatsappUrl(whatsappMessage),
         server_timing: timings,
       };
     };
 
-    // الأسئلة العميقة ما تُبث حتى لا يظهر للعميل أي نص قبل استبداله بالتحويل للمهندس
+    const withModel = (raw: string, model: string) => {
+      try {
+        const j = JSON.parse(raw || "{}");
+        j.__model = model;
+        return JSON.stringify(j);
+      } catch {
+        return raw;
+      }
+    };
+
+    // الأسئلة العميقة ما تُبث حتى لا يظهر للعميل أي نص قبل استبداله
     if (!wantStream || DEEP_RE.test(normalizeArabicLite(message))) {
       let raw = "";
       if (claudeEnabled()) {
         try {
-          raw = await claudeJson({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1024, temperature: 0.2 });
+          raw = withModel(await claudeJson({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1500, temperature: 0.3 }), "claude");
         } catch (error) {
           console.warn("Claude reply failed, falling back to OpenAI:", error);
         }
       }
       if (!raw) {
         const completion = await client.chat.completions.create(completionParams);
-        raw = completion.choices[0]?.message?.content || "{}";
+        raw = withModel(completion.choices[0]?.message?.content || "{}", "openai");
       }
       mark("model");
       const payload = await finalize(raw);
@@ -1783,6 +1553,7 @@ ${historyText || "(none)"}
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         let raw = "";
+        let model = "openai";
         try {
           // حشوة 2KB حتى لا يحجز المتصفح أول البث (MIME sniffing في XHR)
           controller.enqueue(encoder.encode(" ".repeat(2048) + "\n"));
@@ -1790,12 +1561,13 @@ ${historyText || "(none)"}
           let fromClaude = false;
           if (claudeEnabled()) {
             try {
-              for await (const delta of claudeJsonStream({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1024, temperature: 0.2 })) {
+              for await (const delta of claudeJsonStream({ messages: completionParams.messages as ChatMessage[], schema: responseSchema.schema, name: responseSchema.name, maxTokens: 1500, temperature: 0.3 })) {
                 if (first) { mark("first_token"); first = false; }
                 fromClaude = true;
                 raw += delta;
                 controller.enqueue(encoder.encode(delta));
               }
+              if (fromClaude) model = "claude";
             } catch (error) {
               // فشل قبل ما يوصل أي جزء للعميل ← نكمل على OpenAI؛ بعد ما بدأ البث ما نقدر نبدّل
               if (fromClaude) throw error;
@@ -1813,7 +1585,7 @@ ${historyText || "(none)"}
             }
           }
           mark("model");
-          const payload = await finalize(raw);
+          const payload = await finalize(withModel(raw, model));
           controller.enqueue(encoder.encode("\n\u001eFINAL" + JSON.stringify(payload)));
         } catch (err) {
           console.error(err);
