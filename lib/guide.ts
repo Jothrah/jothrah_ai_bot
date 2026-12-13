@@ -383,8 +383,17 @@ export function fertilizerRateHint(text: string) {
 /* ───────── توصية مباشرة: "عندي <آفة> على <محصول> وش أستخدم" بدون ذكر منتج ─────────
  * نختار من الدليل صفاً يجمع آفة السؤال ومحصوله، وله منتج في المتجر بنفس المادة والتركيز والهيئة،
  * ونكتب الرد بصيغة ثابتة (المادة + المنتج + المعدل + فترة التحريم) بدون الاعتماد على صياغة النموذج. */
-const PEST_HAY = ` ${norm(guide.flatMap((e) => e.uses.map((u) => u.pests)).join(" ")).split(" ").map((w) => w.replace(/^(وال|بال|لل|ال)/, "")).join(" ")} `;
-const NOT_RECO_RE = /اعراض|أعراض|سبب|أسباب|اسباب|ليش|لماذا|تعريف|وش هو|وش هي|ما هو|ما هي|ايش هو|ايش هي|كيف اعرف|كيف أعرف|محظور|ممنوع|مقيد|مسجل|تسجيل|سعر|بكم|خلط|يخلط|نخلط/;
+// صفوف ليست "آفة على محصول" (فترات زراعة المحاصيل التالية بعد مبيد أعشاب، تنظيم نمو...) ما تدخل في التوصية
+const NON_PEST_ROW_RE = /فترة زراعة|المحاصيل التالية|زيادة الإنتاج|تنظيم النمو|بعد المعاملة/;
+// كلمات عامة تظهر داخل أسماء الآفات في الدليل (بين أقواس أو كوصف) وليست آفات بحد ذاتها
+const GENERIC_PEST_WORDS = new Set(
+  "بذور بذر بذره بيوت محميه محمي شتاء صيف زراعه زراعات مبكره متاخره انتاج محاصيل محصول تاليه اشهر شهر بعد قبل خلال فتره مرحله"
+    .split(" ")
+    .map((w) => norm(w)),
+);
+const pestRowText = (pests: string) => pests.replace(/\([^)]*\)/g, " ");
+const PEST_HAY = ` ${norm(guide.flatMap((e) => e.uses.filter((u) => !NON_PEST_ROW_RE.test(`${u.crops} ${u.pests}`)).map((u) => pestRowText(u.pests))).join(" ")).split(" ").map((w) => w.replace(/^(وال|بال|لل|ال)/, "")).filter((w) => !GENERIC_PEST_WORDS.has(w)).join(" ")} `;
+const NOT_RECO_RE = /ابحث|أبحث|من وين|وين القى|وين ألقى|وين احصل|وين أحصل|عندكم|تبيعون|تتحمل|يتحمل|متى ازرع|متى أزرع|موعد زراعة|كيف ازرع|كيف أزرع|اعراض|أعراض|سبب|أسباب|اسباب|ليش|لماذا|تعريف|وش هو|وش هي|ما هو|ما هي|ايش هو|ايش هي|كيف اعرف|كيف أعرف|محظور|ممنوع|مقيد|مسجل|تسجيل|سعر|بكم|خلط|يخلط|نخلط/;
 const NON_WORDS = new Set(["عندي", "عندنا", "على", "علي", "في", "وش", "ايش", "استخدم", "أستخدم", "الحل", "حل", "علاج", "اعالج", "أعالج", "ارش", "أرش", "مبيد", "يصلح", "ينفع", "شجر", "اشجار", "أشجار", "زرع", "زراعة", "مزرعة", "مزرعتي", "فيه", "فيها", "عليه", "عليها", "طلع", "ظهر", "ظهرت", "طلعت", "كثير", "مره", "مرة", "مرررره"]);
 
 function wordsOf(text: string) {
@@ -399,6 +408,10 @@ function activeAr(x: { active: string }) {
 }
 function brandAr(p: StoreP) {
   return String(p.name || "").split(/\s+/)[0] || p.name;
+}
+function hasRate(rate?: string) {
+  const v = String(rate || "").trim();
+  return Boolean(v) && !/^[-—–]+$/.test(v);
 }
 function phiLine(phi?: string) {
   const v = String(phi || "").trim();
@@ -418,7 +431,7 @@ export function recommendFromGuide(text: string): GuideRecommendation | null {
   const words = wordsOf(msg);
   const keys = words.map((w) => (NON_WORDS.has(w) || NON_WORDS.has(norm(w)) || STOP.has(norm(w)) ? "" : wKey(w)));
   // كلمات الآفة في السؤال = أطول تتابع كلمات موجود في أسماء آفات الدليل (دودة ورق القطن، البياض الدقيقي، سوسة النخيل)
-  const isPestWord = (k: string) => k.length >= 3 && PEST_HAY.includes(` ${k}`);
+  const isPestWord = (k: string) => k.length >= 3 && !GENERIC_PEST_WORDS.has(k) && PEST_HAY.includes(` ${k}`);
   let runS = -1, runE = -1;
   for (let i = 0; i < keys.length; i++) {
     if (!isPestWord(keys[i])) continue;
@@ -439,7 +452,8 @@ export function recommendFromGuide(text: string): GuideRecommendation | null {
     const stores = storeMatchesFor(e);
     if (withStore ? !stores.length : stores.length) return;
     for (const u of e.uses) {
-      const pn = norm(u.pests);
+      if (NON_PEST_ROW_RE.test(`${u.crops} ${u.pests}`)) continue;
+      const pn = norm(pestRowText(u.pests));
       const cn = norm(u.crops);
       // كل كلمات الآفة اللي ذكرها العميل لازم تكون في نفس الصف (دودة ورق القطن ≠ دودة ورق الكرنب)
       const runOk = run.length > 0 && run.every((k) => pn.includes(k));
@@ -475,10 +489,12 @@ export function recommendFromGuide(text: string): GuideRecommendation | null {
   const head = `${pest ? lam(pest) : "لهذه المشكلة"}${crop ? ` على ${crop}` : ""} تقدر تستخدم`;
   if (!best.x) {
     // المادة مسجلة لهذه الآفة والمحصول لكن ما عندنا منتج مطابق في المتجر
+    // ما نكتب هذا الرد إلا إذا العميل ذكر الآفة والمحصول معاً وفيه معدل فعلي؛ غير كذا نخلي النموذج يسأل ويوضح
+    if (!best.pestIdx.length || !best.cropIdx.length || !hasRate(best.u.rate)) return null;
     const ai = best.e.ai_en.replace(/\(\s*w\s*[\\/]\s*[vw]\s*\)/gi, "").replace(/\s+/g, " ").trim();
     return {
       summary: `${head} مادة ${ai}.`,
-      advice: [best.u.rate ? `المعدل: ${best.u.rate}` : "", phiLine(best.u.phi), "هذه المادة غير متوفرة حالياً في متجر جذرة.", "الالتزام بملصق المنتج."].filter(Boolean),
+      advice: [hasRate(best.u.rate) ? `المعدل: ${best.u.rate}` : "", phiLine(best.u.phi), "هذه المادة غير متوفرة حالياً في متجر جذرة.", "الالتزام بملصق المنتج."].filter(Boolean),
       catalogNos: [],
     };
   }
@@ -486,7 +502,7 @@ export function recommendFromGuide(text: string): GuideRecommendation | null {
   const pct = bx.pct ? ` ${bx.pct}%` : "";
   const summary = `${head} ${activeAr(bx)}${pct} (${brandAr(bx.p)}).`;
 
-  const advice = [best.u.rate ? `المعدل: ${best.u.rate}` : "", phiLine(best.u.phi), "الالتزام بملصق المنتج."].filter(Boolean);
+  const advice = [hasRate(best.u.rate) ? `المعدل: ${best.u.rate}` : "", phiLine(best.u.phi), "الالتزام بملصق المنتج."].filter(Boolean);
   const catalogNos = [catalogNo.get(bx.p)!];
 
   // بديل بمادة فعالة مختلفة لنفس الآفة والمحصول
@@ -495,7 +511,7 @@ export function recommendFromGuide(text: string): GuideRecommendation | null {
   if (alt && alt.x) {
     const ap = alt.x.pct ? ` ${alt.x.pct}%` : "";
     const altPhi = phiLine(alt.u.phi);
-    advice.splice(advice.length - 1, 0, `بديل: ${activeAr(alt.x)}${ap} (${brandAr(alt.x.p)}) — المعدل ${alt.u.rate || "حسب الملصق"}${altPhi ? `، ${altPhi.replace(/\.$/, "")}` : ""}.`);
+    advice.splice(advice.length - 1, 0, `بديل: ${activeAr(alt.x)}${ap} (${brandAr(alt.x.p)}) — المعدل ${hasRate(alt.u.rate) ? alt.u.rate : "حسب الملصق"}${altPhi ? `، ${altPhi.replace(/\.$/, "")}` : ""}.`);
     catalogNos.push(catalogNo.get(alt.x.p)!);
   }
   return { summary, advice, catalogNos };
@@ -544,8 +560,8 @@ export function namedProductRate(text: string): (GuideRecommendation & { askCrop
     const g = groups[0];
     const where = cropWord ? ` على ${cropWord}` : "";
     return {
-      summary: `معدل ${brand} (${ai}${pct})${where}: ${g.rate || "حسب ملصق المنتج"}.`,
-      advice: [g.rate ? `المعدل: ${g.rate}` : "", phiLine(g.phi), "الالتزام بملصق المنتج."].filter(Boolean),
+      summary: `معدل ${brand} (${ai}${pct})${where}: ${hasRate(g.rate) ? g.rate : "حسب ملصق المنتج"}.`,
+      advice: [hasRate(g.rate) ? `المعدل: ${g.rate}` : "", phiLine(g.phi), "الالتزام بملصق المنتج."].filter(Boolean),
       catalogNos,
       askCrop: false,
     };
@@ -564,7 +580,7 @@ export function namedProductRate(text: string): (GuideRecommendation & { askCrop
     summary: sameRate
       ? `معدل ${brand} (${ai}${pct}): ${groups[0].rate}، وفترة التحريم تختلف حسب المحصول.`
       : `معدل ${brand} (${ai}${pct})${cropWord ? ` على ${cropWord} يختلف حسب الآفة:` : " يختلف حسب المحصول:"}`,
-    advice: [sameRate ? `المعدل: ${groups[0].rate}` : "", ...lines, "الالتزام بملصق المنتج."].filter(Boolean),
+    advice: [sameRate && hasRate(groups[0].rate) ? `المعدل: ${groups[0].rate}` : "", ...lines, "الالتزام بملصق المنتج."].filter(Boolean),
     catalogNos,
     askCrop: !cropWord,
   };

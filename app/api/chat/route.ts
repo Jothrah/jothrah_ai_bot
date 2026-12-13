@@ -852,6 +852,46 @@ const responseSchema = {
 } as const;
 
 
+
+/* ───────── طلب عام بدون تفاصيل ─────────
+ * "أبغى سماد مناسب"، "أبحث عن بذور"، "من وين بذور"، "أبي مبيد": ما فيه محصول ولا مشكلة محددة،
+ * فالصح نسأل العميل أسئلة قصيرة بدل ما نرشح منتجات عشوائية. */
+const VAGUE_CROP_RE = /طماطم|بندوره|خيار|كوسا|كوسه|باذنجان|فلفل|بطاطس|بصل|ثوم|ملفوف|كرنب|خس|بطيخ|شمام|فراوله|نخل|نخيل|تمر|ليمون|برتقال|حمضيات|مانجو|عنب|تين|رمان|زيتون|تفاح|قمح|ذره|شعير|برسيم|نجيل|ثيل|ورد|زهور|بروكلي|قرنبيط|جزر|باميا|سدر|خضار|خضروات|فاكهه|اشجار|شجر|حديقه|بيوت محميه|صوب/;
+const VAGUE_PROBLEM_RE = /اصفرار|ذبول|ضعف|تساقط|نقص|تزهير|ازهار|اثمار|عقد|جذور|تجذير|نمو خضري|حشر|آف|افه|مرض|فطر|عفن|بياض|تبقع|صرصور|صراصير|نمل|بعوض|ذباب|بق|سوس|دود|المن|تربس|عنكب|فئران|قوارض|حشائش|اعشاب|عشب/;
+function vagueNeed(message: string): { summary: string; questions: string[] } | null {
+  const t = normalizeText(message);
+  if (!t || t.split(" ").length > 8) return null;
+  if (VAGUE_CROP_RE.test(t) || VAGUE_PROBLEM_RE.test(t)) return null;
+  if (/سماد|اسمده|تسميد|مغذي|منشط|محفز/.test(t)) {
+    return {
+      summary: "أكيد أساعدك تختار السماد المناسب 🌱 بس عطني تفاصيل بسيطة:",
+      questions: [
+        "حق أي نبات أو محصول؟ (نخيل، خضار، أشجار فاكهة، ورد، نجيل...)",
+        "وش المشكلة أو الهدف؟ (اصفرار، ضعف نمو، تزهير وإثمار، تنشيط جذور) وتبيه مع الري ولا رش؟",
+      ],
+    };
+  }
+  if (/بذور|بذر|بذره|تقاوي/.test(t)) {
+    return {
+      summary: "حياك 🌱 عندنا بذور خضار ونجيل هجين أصلية، وش تبي بالضبط؟",
+      questions: [
+        "بذور وش؟ (طماطم، خيار، باذنجان، كوسة، بطيخ، خس، نجيل...)",
+        "الزراعة مكشوفة ولا بيوت محمية؟",
+      ],
+    };
+  }
+  if (/مبيد|مبيدات|علاج|دواء|رش/.test(t)) {
+    return {
+      summary: "أكيد أساعدك تختار المبيد المناسب، عطني تفاصيل بسيطة:",
+      questions: [
+        "وش الحشرة أو المشكلة اللي عندك؟ (وتقدر ترسل صورة)",
+        "في البيت ولا على نبات؟ وإذا نبات، وش نوعه؟",
+      ],
+    };
+  }
+  return null;
+}
+
 function isHumanHandoffStatus(status: unknown) {
   const value = String(status || "");
   return value === "needs_human" || value === "human_replied" || value === "closed";
@@ -1598,6 +1638,26 @@ ${historyText || "(none)"}
           : `${namedProducts[0].name} is available in the Jothrah store — you can order it from the card below.`;
       }
       if (Array.isArray(data.advice)) data.advice = data.advice.filter((a: unknown) => !NOT_AVAIL.test(String(a || "")));
+    }
+    // طلب عام بدون تفاصيل (أبغى سماد مناسب / أبحث عن بذور / أبي مبيد): نسأل العميل بدل ما نرشح عشوائي
+    const vague = !reco && !namedProducts.length && !imageDataUrl && language !== "en" ? vagueNeed(message) : null;
+    if (vague) {
+      data.summary = vague.summary;
+      data.advice = [];
+      data.questions = vague.questions;
+      data.categories = [];
+      productCards = [];
+      data.product_suggestions = [];
+      data.products = [];
+      data.whatsapp_needed = false;
+    }
+    // شبكة أمان: رد عام بلا مادة ولا منتج مطابق ("استخدم مبيد حشري مناسب") ← نحوله للمختص بدل الكلام الفاضي
+    const GENERIC_ADVICE_RE = /مبيد\s*(?:حشري|فطري|زراعي)?\s*(?:مناسب|فعال|فعّال)|منتج\s*مناسب|سماد\s*مناسب/;
+    if (!vague && !reco && language !== "en" && !productCards.length && GENERIC_ADVICE_RE.test([data.summary, ...(Array.isArray(data.advice) ? data.advice : [])].join(" "))) {
+      data.summary = "هذي الحالة تحتاج مهندس يحدد لك العلاج المناسب بدقة.";
+      data.advice = ["اضغط «تواصل مع مختص» ويرد عليك مهندس جذرة داخل الدردشة."];
+      data.questions = [];
+      data.whatsapp_needed = true;
     }
     // لا نذكر مصدر المعلومة للعميل (دليل المبيدات / الوزارة)
     const stripSource = (t: string) => t

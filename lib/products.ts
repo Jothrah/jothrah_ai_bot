@@ -93,6 +93,10 @@ export function hydrateProductSuggestions(
   const allowed = (product: StoreProduct) => {
     const type = productType(product);
     if (type === "بذور" && !asksSeeds) return false;
+    // سؤال عن آفة أو مرض ← مبيدات ومصائد فقط (لا صواني تشتيل ولا معدات ولا منتجات عامة)
+    if (asksPestOrDisease && !asksFertilizer && !asksSeeds && (type === "أخرى" || type === "معدات" || type === "بذور")) return false;
+    // سؤال عن بذور فقط ← بذور فقط (لا سماد ولا مبيد)
+    if (asksSeeds && !asksFertilizer && !asksPestOrDisease && type !== "بذور") return false;
     if (asksFertilizer && !asksPestOrDisease && type !== "سماد") return false;
     if (asksPestOrDisease && !asksFertilizer && type === "سماد") return false;
     if (isAgri && !isHome && type === "مبيد صحة عامة") return false;
