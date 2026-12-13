@@ -896,7 +896,7 @@ function isHumanRequestMessage(message: string) {
   ];
 
   // سؤال «انت ذكاء ولا انسان؟» استفسار عن البوت نفسه، مو طلب تحويل
-  if (/(ذكاء|بوت|روبوت|اصطناعي|ai)\b.*(ولا|او|أو)\s*(ا|إ)نسان|(ا|إ)نسان\s*(ولا|او|أو).*(ذكاء|بوت|روبوت)/.test(text)) return false;
+  if (/(ذكاء|بوت|روبوت|اصطناعي|\bai\b).*(ولا|او|أو)\s*(ا|إ)نسان|(ا|إ)نسان\s*(ولا|او|أو).*(ذكاء|بوت|روبوت)/.test(text)) return false;
   return terms.some((term) => text.includes(normalizeText(term)));
 }
 
@@ -1490,10 +1490,12 @@ ${visionContext}
       data.categories = modelCats;
 
       // ── سياسة المتجر: أصناف البذور توفرها وسعرها يتأكد منه مختص جذرة دائماً ──
+      // البذور: الجواب الفني (موعد الزراعة، الطريقة) يجاوبه المساعد؛ التوفر والسعر فقط يتأكد منها مختص جذرة
       const seedTalk = /بذور|بذر|بذره|بذرة|صنف|اصناف|أصناف|تقاوي|seed/i.test(`${message} ${lastCustomerLines}`) || productCards.some((c) => /^بذور/.test(c.name));
-      if (seedTalk && language !== "en" && !deep) {
+      const asksStockOrPrice = /متوفر|متوفره|توفر|التوفر|موجود|عندكم|متاح عندكم|سعر|السعر|اسعار|أسعار|بكم|كم ريال|ابي اطلب|أبي أطلب|ابغى اطلب|اشتري|أشتري/.test(normalizeArabicLite(message));
+      if (seedTalk && asksStockOrPrice && language !== "en" && !deep) {
         const seedLine = "يجب التواصل مع مختص جذرة للتأكد من توفر الصنف وسعره الحالي قبل الطلب (زر «تواصل مع مختص»).";
-        data.advice = data.advice.filter((a: string) => !/متوفر|التوفر|في المتجر|عندنا|السعر|بكم|ريال/.test(a));
+        data.advice = data.advice.filter((a: string) => !/متوفر|التوفر|في المتجر|عندنا|السعر|بكم|ريال|مختص جذرة/.test(a));
         if (typeof data.summary === "string") data.summary = data.summary.replace(/[^.!؟?]*(?:متوفر|متوفرة|متاح|متاحة)\s*(?:حالياً|حاليا|الآن|الان|في المتجر)?[^.!؟?]*[.!؟?]?/g, "").trim() || "خلني أفيدك عن هذا الصنف:";
         data.advice.push(seedLine);
       }
